@@ -648,7 +648,7 @@ function dashboard() {
 // ---------- Page: New request ----------
 
 function newRequest() {
-  const staffEntry = isAdmin();
+  const staffEntry = isAdmin() && current.role !== 'resident';
   const title = staffEntry ? 'Record a Resident Request' : 'Submit a Service Request';
   const description = staffEntry
     ? 'Record a service request received from a resident.'
