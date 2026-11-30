@@ -700,20 +700,40 @@ function newRequest() {
     </div>`;
 }
 
+
 async function submitRequest(event) {
   event.preventDefault();
 
+  const residentName = ($('reqResident')?.value || current.name).trim();
+  const requestType = $('reqType').value;
+  const requestDate = $('reqDate').value;
+  const description = $('reqDesc').value.trim();
+
   if (isDemoSession) {
-    const lastNumber = Math.max(0, ...data.requests.map(r => Number(String(r.id).split('-').pop()) || 0));
-    const id = 'SG-' + new Date().getFullYear() + '-' + String(lastNumber + 1).padStart(3, '0');
-    const residentName = ($('reqResident')?.value || current.name).trim();
+    const lastNumber = Math.max(
+      0,
+      ...data.requests.map(
+        r => Number(String(r.id).split('-').pop()) || 0
+      )
+    );
+
+    const id = 'SG-' + new Date().getFullYear() + '-' +
+      String(lastNumber + 1).padStart(3, '0');
+
     data.requests.push({
-      id, resident: residentName,
-      username: current.role === 'resident' ? current.username : 'staff-record-' + id,
-      type: $('reqType').value, date: $('reqDate').value,
-      description: $('reqDesc').value.trim(), status: 'Pending',
-      updated: today(), created: today()
+      id,
+      resident: residentName,
+      username: current.role === 'resident'
+        ? current.username
+        : 'staff-record-' + id,
+      type: requestType,
+      date: requestDate,
+      description,
+      status: 'Pending',
+      updated: today(),
+      created: today()
     });
+
     save();
     toast('Demo request saved locally. Reference: ' + id);
     return go(current.role === 'resident' ? 'myrequests' : 'requests');
@@ -721,35 +741,46 @@ async function submitRequest(event) {
 
   try {
     let residentId = current.id;
-    if (current.role === 'staff_secretary') {
-      const residentName = $('reqResident').value.trim();
+
+    // Staff and officials recording requests for residents
+    if (['staff_secretary', 'official_captain'].includes(current.role)) {
       const matches = await supabaseRequest(
         `profiles?full_name=ilike.${encodeURIComponent(residentName)}&select=id,full_name&limit=2`
       );
+
       if (!matches?.length) {
-        return toast('No registered resident with that exact name was found. Ask the resident to register first.');
+        return toast('No registered resident with that name was found.');
       }
-      if (matches.length > 1) return toast('More than one resident has that name. Please ask the resident for their exact account username.');
+
+      if (matches.length > 1) {
+        return toast('Multiple residents found. Please verify the resident account.');
+      }
+
       residentId = matches[0].id;
     }
 
-    await supabaseRequest('service_requests', {
+    const result = await supabaseRequest('service_requests', {
       method: 'POST',
       body: JSON.stringify({
         resident_id: residentId,
-        request_type: $('reqType').value,
-        request_date: $('reqDate').value,
-        description: $('reqDesc').value.trim(),
-        status: 'Pending'
+        service_name: requestType,
+        subject: requestType,
+        description,
+        status: 'submitted'
       })
     });
+
     await loadSupabaseRequests();
-    toast('Request saved to Supabase.');
+
+    toast('Request saved successfully to Supabase.');
+
     go(current.role === 'resident' ? 'myrequests' : 'requests');
+
   } catch (error) {
     toast(error.message || 'Unable to save request.');
   }
 }
+
 
 // ---------- Page: Request list ----------
 
