@@ -103,23 +103,60 @@ function saveSupabaseSession(session) {
   }));
 }
 
+
 async function supabaseRequest(tablePath, options = {}) {
-  if (!accessToken) throw new Error('Your session has expired. Please log in again.');
-  const response = await fetch(`${SUPABASE_URL}/rest/v1/${tablePath}`, {
-    ...options,
-    headers: {
-      apikey: SUPABASE_PUBLISHABLE_KEY,
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-      Prefer: 'return=representation',
-      ...(options.headers || {})
+  if (!accessToken) {
+    throw new Error('Your session has expired. Please log in again.');
+  }
+
+  const response = await fetch(
+    `${SUPABASE_URL}/rest/v1/${tablePath}`,
+    {
+      ...options,
+      headers: {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation',
+        ...(options.headers || {})
+      }
     }
-  });
+  );
+
   const raw = await response.text();
-  const result = raw ? JSON.parse(raw) : null;
-  if (!response.ok) throw new Error(result?.message || result?.details || 'Supabase database request failed.');
+
+  let result = null;
+
+  try {
+    result = raw ? JSON.parse(raw) : null;
+  } catch {
+    result = raw;
+  }
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error(
+        'Your session is invalid or expired. Please log in again.'
+      );
+    }
+
+    if (response.status === 403) {
+      throw new Error(
+        'You do not have permission to perform this action.'
+      );
+    }
+
+    throw new Error(
+      result?.message ||
+      result?.details ||
+      result?.hint ||
+      `Database request failed (${response.status}).`
+    );
+  }
+
   return result;
 }
+
 
 async function loadSupabaseRequests() {
   const rows = await supabaseRequest(
