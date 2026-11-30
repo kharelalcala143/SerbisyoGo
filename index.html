@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SerbisyoGo | Barangay Service Request System</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- ========== Login / Registration screen ========== -->
+    <div id="auth" class="auth-wrap">
+      <section class="auth-side">
+        <div class="brand">
+          <span class="brand-mark">⌂</span>
+          SerbisyoGo
+        </div>
+        <div class="auth-copy">
+          <h1>Barangay services, made simpler.</h1>
+          <p>
+            A convenient way for residents to submit service requests and for barangay personnel to manage
+            them in one organized place.
+          </p>
+          <div class="auth-points">
+            <div class="auth-point">
+              <span class="check">✓</span>
+              Submit requests online
+            </div>
+            <div class="auth-point">
+              <span class="check">✓</span>
+              Track request progress
+            </div>
+            <div class="auth-point">
+              <span class="check">✓</span>
+              Keep service records organized
+            </div>
+          </div>
+        </div>
+        <div class="auth-foot">SerbisyoGo · Barangay Service Request System</div>
+      </section>
+      <section class="auth-panel">
+        <div class="auth-card">
+          <h2 id="authTitle">Welcome back</h2>
+          <p class="sub" id="authSub">Sign in to continue to your account.</p>
+          <div class="tabs">
+            <button id="loginTab" class="active" onclick="setAuthMode('login')">Log in</button>
+            <button id="registerTab" onclick="setAuthMode('register')">Create account</button>
+          </div>
+          <form id="loginForm" onsubmit="login(event)">
+            <div class="field">
+              <label>Choose your role</label>
+              <select id="loginRole" required>
+                <option value="resident">Resident</option>
+                <option value="staff_secretary">Barangay Staff / Secretary</option>
+                <option value="official_captain">Barangay Official / Captain</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Username</label>
+              <input id="loginUser" required placeholder="Enter your username" />
+            </div>
+            <div class="field">
+              <label>Password</label>
+              <input id="loginPass" type="password" required placeholder="Enter your password" />
+            </div>
+            <button class="btn btn-primary btn-block">Log in</button>
+          </form>
+          <form id="registerForm" class="hidden" onsubmit="register(event)">
+            <div class="field">
+              <label>Full name</label>
+              <input id="regName" required placeholder="Your complete name" />
+            </div>
+            <div class="field">
+              <label>Account type</label>
+              <select id="regRole" required onchange="registrationRoleChanged()">
+                <option value="resident">Resident</option>
+                <option value="staff_secretary">Barangay Staff / Secretary</option>
+                <option value="official_captain">Barangay Official / Captain</option>
+              </select>
+              <small id="regRoleNote" class="role-note">
+                Resident accounts can be used after registration.
+              </small>
+            </div>
+            <div class="field">
+              <label>Username</label>
+              <input id="regUser" required minlength="3" placeholder="Choose a username" />
+            </div>
+            <div class="field">
+              <label>Password</label>
+              <input
+                id="regPass"
+                type="password"
+                required
+                minlength="4"
+                placeholder="At least 4 characters"
+              />
+            </div>
+            <div class="field">
+              <label>Confirm password</label>
+              <input id="regConfirm" type="password" required placeholder="Re-enter password" />
+            </div>
+            <button class="btn btn-primary btn-block">Submit registration</button>
+          </form>
+          <div class="demo">
+            <div class="demo-head">
+              <strong>Demo access</strong>
+              <button type="button" class="btn btn-light btn-demo" id="demoToggle" onclick="toggleDemo()">
+                Show demo options
+              </button>
+            </div>
+            <div id="demoOptions" class="hidden">
+              <p class="demo-text">
+                Use this optional access to explore the different screens. Demo passwords are
+                <b>1234</b>.
+              </p>
+              <div class="field demo-field">
+                <label>Demo role</label>
+                <select id="demoRole">
+                  <option value="resident">Resident</option>
+                  <option value="staff_secretary">Barangay Staff / Secretary</option>
+                  <option value="official_captain">Barangay Official / Captain</option>
+                </select>
+              </div>
+              <button class="btn btn-light btn-block btn-enter" onclick="demoLogin()">Enter demo</button>
+              <small class="demo-hint">Demo usernames: resident, staff, official. Password: 1234.</small>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ========== Main application ========== -->
+    <div id="app" class="app hidden">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">⌂</span>
+          SerbisyoGo
+        </div>
+        <div class="top-actions">
+          <span class="role-tag" id="roleTag">RESIDENT</span>
+          <div class="user-chip">
+            <span class="avatar" id="avatar">R</span>
+            <span id="userName">Resident</span>
+          </div>
+          <button class="btn btn-light" onclick="logout()">Log out</button>
+        </div>
+      </header>
+      <div class="layout">
+        <aside class="sidebar">
+          <div class="side-label">Workspace</div>
+          <nav class="nav" id="nav"></nav>
+          <div class="sidebar-note">
+            <b>Need assistance?</b>
+            <br />
+            Visit the barangay hall for help with your service request.
+          </div>
+        </aside>
+        <main class="main" id="main"></main>
+      </div>
+    </div>
+
+    <!-- ========== Pop-up and notification containers ========== -->
+    <div id="modalRoot"></div>
+    <div id="toastRoot"></div>
+    <script src="script.js"></script>
+  </body>
+</html>

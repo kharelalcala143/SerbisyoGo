@@ -1,0 +1,717 @@
+const KEY = 'serbisyoGoData_v1';
+const PENDING_KEY = 'serbisyoGoPendingRegistrations';
+
+const ROLE_LABELS = {
+  resident: 'RESIDENT',
+  staff_secretary: 'STAFF / SECRETARY',
+  official_captain: 'OFFICIAL / CAPTAIN',
+};
+
+const initial = {
+  users: [
+    { username: 'resident', password: '1234', name: 'Juan Dela Cruz', role: 'resident' },
+    { username: 'staff', password: '1234', name: 'Maria Santos', role: 'staff_secretary' },
+    { username: 'official', password: '1234', name: 'Barangay Official / Captain', role: 'official_captain' },
+    { username: 'captain', password: '1234', name: 'Barangay Official / Captain', role: 'official_captain' },
+  ],
+  requests: [
+    {
+      id: 'SG-2026-001',
+      resident: 'Juan Dela Cruz',
+      username: 'resident',
+      type: 'Barangay Clearance',
+      date: '2026-11-25',
+      description: 'Request for barangay clearance for employment purposes.',
+      status: 'Pending',
+      updated: '2026-11-25',
+      created: '2026-11-25',
+    },
+    {
+      id: 'SG-2026-002',
+      resident: 'Liza Mendoza',
+      username: 'liza',
+      type: 'Certificate of Residency',
+      date: '2026-11-24',
+      description: 'Certificate needed for school enrollment.',
+      status: 'Processing',
+      updated: '2026-11-27',
+      created: '2026-11-24',
+    },
+    {
+      id: 'SG-2026-003',
+      resident: 'Juan Dela Cruz',
+      username: 'resident',
+      type: 'Indigency Certificate',
+      date: '2026-11-18',
+      description: 'For medical assistance application.',
+      status: 'Completed',
+      updated: '2026-11-21',
+      created: '2026-11-18',
+    },
+    {
+      id: 'SG-2026-004',
+      resident: 'Pedro Garcia',
+      username: 'pedro',
+      type: 'Other',
+      date: '2026-11-28',
+      description: 'Report regarding a damaged streetlight.',
+      status: 'Pending',
+      updated: '2026-11-28',
+      created: '2026-11-28',
+    },
+  ],
+};
+
+// ---------- App state ----------
+
+let data = loadData();
+let current = null; // logged-in user
+let page = 'dashboard';
+let selectedId = null; // request open in the modal
+let authMode = 'login';
+
+// ---------- Helpers ----------
+
+function $(id) {
+  return document.getElementById(id);
+}
+
+function today() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function esc(value) {
+  const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return String(value ?? '').replace(/[&<>"']/g, (char) => entities[char]);
+}
+
+function toast(message) {
+  const root = $('toastRoot');
+  root.innerHTML = `<div class="toast">${esc(message)}</div>`;
+  setTimeout(() => (root.innerHTML = ''), 3000);
+}
+
+// ---------- Storage ----------
+
+function loadData() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    if (!saved) return structuredClone(initial);
+
+    // Convert old role names to the current ones
+    saved.users = (saved.users || []).map((user) => {
+      if (user.role === 'staff' || user.role === 'secretary') user.role = 'staff_secretary';
+      if (user.role === 'official' || user.role === 'captain') user.role = 'official_captain';
+      return user;
+    });
+
+    // Make sure both official accounts exist
+    ['official', 'captain'].forEach((username) => {
+      if (!saved.users.some((user) => user.username === username)) {
+        saved.users.push({
+          username,
+          password: '1234',
+          name: 'Barangay Official / Captain',
+          role: 'official_captain',
+        });
+      }
+    });
+
+    return saved;
+  } catch (error) {
+    return structuredClone(initial);
+  }
+}
+
+function save() {
+  localStorage.setItem(KEY, JSON.stringify(data));
+}
+
+// ---------- Authentication ----------
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const isLogin = mode === 'login';
+
+  $('loginForm').classList.toggle('hidden', !isLogin);
+  $('registerForm').classList.toggle('hidden', isLogin);
+  $('loginTab').classList.toggle('active', isLogin);
+  $('registerTab').classList.toggle('active', !isLogin);
+
+  $('authTitle').textContent = isLogin ? 'Welcome back' : 'Create your account';
+  $('authSub').textContent = isLogin
+    ? 'Sign in to continue to your account.'
+    : 'Register as a resident to submit and track requests.';
+}
+
+function login(event) {
+  event.preventDefault();
+
+  const username = $('loginUser').value.trim().toLowerCase();
+  const password = $('loginPass').value;
+  const role = $('loginRole').value;
+
+  const found = data.users.find(
+    (user) => user.username.toLowerCase() === username && user.password === password && user.role === role,
+  );
+
+  if (!found) return toast('Username, password, or selected role is incorrect.');
+  enter(found);
+}
+
+function registrationRoleChanged() {
+  const role = $('regRole')?.value;
+  const note = $('regRoleNote');
+  if (!note) return;
+
+  note.textContent =
+    role === 'resident'
+      ? 'Resident accounts can be used after registration.'
+      : 'Barangay personnel registrations require verification and approval before access is granted.';
+}
+
+function register(event) {
+  event.preventDefault();
+
+  const name = $('regName').value.trim();
+  const username = $('regUser').value.trim().toLowerCase();
+  const password = $('regPass').value;
+  const requestedRole = $('regRole').value;
+
+  if (password !== $('regConfirm').value) return toast('Passwords do not match.');
+  if (data.users.some((user) => user.username.toLowerCase() === username)) {
+    return toast('That username is already taken.');
+  }
+  if (password.length < 8) return toast('Password must be at least 8 characters.');
+
+  // Personnel accounts wait for approval
+  if (requestedRole !== 'resident') {
+    const pending = {
+      name,
+      username,
+      role: requestedRole,
+      approvalStatus: 'Pending',
+      submittedAt: today(),
+    };
+    const list = JSON.parse(localStorage.getItem(PENDING_KEY) || '[]');
+    list.push(pending);
+    localStorage.setItem(PENDING_KEY, JSON.stringify(list));
+
+    $('registerForm').reset();
+    setAuthMode('login');
+    return toast(
+      'Registration submitted for barangay verification. Access will be available after approval.',
+    );
+  }
+
+  const user = { name, username, password, role: 'resident' };
+  data.users.push(user);
+  save();
+  toast('Resident account created. You are now logged in.');
+  enter(user);
+}
+
+function toggleDemo() {
+  const box = $('demoOptions');
+  const opening = box.classList.contains('hidden');
+  box.classList.toggle('hidden');
+  $('demoToggle').textContent = opening ? 'Hide demo options' : 'Show demo options';
+}
+
+function demoLogin() {
+  const role = $('demoRole').value;
+  enter(data.users.find((user) => user.role === role));
+}
+
+function enter(user) {
+  current = user;
+
+  $('auth').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('userName').textContent = user.name;
+  $('avatar').textContent = user.name.charAt(0).toUpperCase();
+  $('roleTag').textContent = ROLE_LABELS[user.role] || user.role.toUpperCase();
+
+  page = 'dashboard';
+  renderNav();
+  render();
+}
+
+function logout() {
+  current = null;
+  $('app').classList.add('hidden');
+  $('auth').classList.remove('hidden');
+  $('loginPass').value = '';
+}
+
+// ---------- Navigation ----------
+
+function isAdmin() {
+  return ['staff_secretary', 'official_captain'].includes(current.role);
+}
+
+// Each item is [page id, icon, label]
+const NAV_ITEMS = {
+  resident: [
+    ['dashboard', '▦', 'Dashboard'],
+    ['new', '＋', 'Submit a Request'],
+    ['myrequests', '▤', 'My Requests'],
+  ],
+  official_captain: [
+    ['dashboard', '▦', 'Dashboard'],
+    ['requests', '▤', 'All Requests'],
+    ['reports', '▥', 'Request Summary'],
+  ],
+  staff_secretary: [
+    ['dashboard', '▦', 'Dashboard'],
+    ['new', '＋', 'Record Request'],
+    ['requests', '▤', 'Manage Requests'],
+    ['history', '◷', 'Request History'],
+  ],
+};
+
+function renderNav() {
+  const items = NAV_ITEMS[current.role] || NAV_ITEMS.staff_secretary;
+
+  $('nav').innerHTML = items
+    .map(
+      ([id, icon, label]) => `
+        <button class="${page === id ? 'active' : ''}" onclick="go('${id}')">
+          <span class="nav-ico">${icon}</span>${label}
+        </button>`,
+    )
+    .join('');
+}
+
+function go(nextPage) {
+  page = nextPage;
+  renderNav();
+  render();
+}
+
+function render() {
+  if (!current) return;
+
+  const views = {
+    dashboard,
+    new: newRequest,
+    requests: requestList,
+    myrequests: requestList,
+    history: requestList,
+    reports,
+  };
+  $('main').innerHTML = (views[page] || dashboard)();
+}
+
+// ---------- Request data ----------
+
+function allRequests() {
+  return [...data.requests].sort((a, b) => b.created.localeCompare(a.created));
+}
+
+function visibleRequests() {
+  if (current.role !== 'resident') return allRequests();
+  return allRequests().filter((request) => request.username === current.username);
+}
+
+function countStatus(list, status) {
+  return list.filter((request) => request.status === status).length;
+}
+
+// ---------- Reusable components ----------
+
+function statusTag(status) {
+  return `<span class="status ${status.toLowerCase()}">${status}</span>`;
+}
+
+function pageHead(title, description, action = '') {
+  return `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">SerbisyoGo workspace</div>
+        <h1>${title}</h1>
+        <p>${description}</p>
+      </div>
+      ${action}
+    </div>`;
+}
+
+function statCard(label, number, icon, note) {
+  return `
+    <div class="stat">
+      <div class="stat-top">
+        <span>${label}</span>
+        <span class="stat-icon">${icon}</span>
+      </div>
+      <strong>${number}</strong>
+      <small>${note}</small>
+    </div>`;
+}
+
+function quickAction(target, icon, label) {
+  return `
+    <button onclick="go('${target}')">
+      <span class="quick-icon">${icon}</span>
+      <span>${label}</span>
+    </button>`;
+}
+
+function detailItem(label, value, extraClass = '') {
+  return `
+    <div class="detail-item ${extraClass}">
+      <small>${label}</small>
+      <strong>${value}</strong>
+    </div>`;
+}
+
+function tableHTML(list) {
+  if (!list.length) {
+    return `
+      <div class="empty">
+        <div>▤</div>
+        <b>No service requests found</b>
+        <p>Submitted requests will appear here.</p>
+      </div>`;
+  }
+
+  const showResident = current.role !== 'resident';
+  const rows = list
+    .map(
+      (r) => `
+        <tr>
+          <td><b>${r.id}</b></td>
+          ${showResident ? `<td>${esc(r.resident)}</td>` : ''}
+          <td>${esc(r.type)}</td>
+          <td>${r.date}</td>
+          <td>${statusTag(r.status)}</td>
+          <td>
+            <button class="btn btn-light btn-small" onclick="showDetails('${r.id}')">View details</button>
+          </td>
+        </tr>`,
+    )
+    .join('');
+
+  return `
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Request ID</th>
+            ${showResident ? '<th>Resident</th>' : ''}
+            <th>Request type</th>
+            <th>Date submitted</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+// ---------- Page: Dashboard ----------
+
+function dashboard() {
+  const list = visibleRequests();
+  const admin = isAdmin();
+  const stats = admin ? allRequests() : list;
+
+  const title = admin ? 'Service Request Overview' : 'Welcome, ' + current.name.split(' ')[0];
+  const description = admin
+    ? 'Monitor submitted requests and their current statuses.'
+    : 'Submit a service request and conveniently monitor its progress.';
+  const headerButton =
+    current.role === 'resident'
+      ? `<button class="btn btn-primary" onclick="go('new')">＋ Submit request</button>`
+      : '';
+
+  const summaryAction =
+    current.role === 'official_captain' ? quickAction('reports', '▥', 'View service summary') : '';
+  const actions = admin
+    ? quickAction('requests', '▤', 'Review and manage requests') +
+      quickAction('history', '◷', 'View request history') +
+      summaryAction
+    : quickAction('new', '＋', 'Submit a new service request') +
+      quickAction('myrequests', '◷', 'Track your submitted requests');
+
+  return `
+    ${pageHead(title, description, headerButton)}
+
+    <section class="grid stats">
+      ${statCard('Total requests', stats.length, '▤', 'Recorded service requests')}
+      ${statCard('Pending', countStatus(stats, 'Pending'), '◷', 'Awaiting action')}
+      ${statCard('Processing', countStatus(stats, 'Processing'), '↻', 'Currently being handled')}
+      ${statCard('Completed', countStatus(stats, 'Completed'), '✓', 'Successfully completed')}
+    </section>
+
+    <section class="grid content-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <h3>${admin ? 'Recent service requests' : 'Your recent requests'}</h3>
+          <button class="btn btn-light" onclick="go('${admin ? 'requests' : 'myrequests'}')">View all</button>
+        </div>
+        ${tableHTML(stats.slice(0, 5))}
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Quick actions</h3>
+        </div>
+        <div class="quick-actions">${actions}</div>
+        <div class="notice notice-status">
+          Request statuses: <b>Pending</b> → <b>Processing</b> → <b>Completed</b>.
+        </div>
+      </div>
+    </section>
+
+    <div class="footer">SerbisyoGo · Barangay Service Request System · Frontend prototype</div>`;
+}
+
+// ---------- Page: New request ----------
+
+function newRequest() {
+  const staffEntry = isAdmin();
+  const title = staffEntry ? 'Record a Resident Request' : 'Submit a Service Request';
+  const description = staffEntry
+    ? 'Record a service request received from a resident.'
+    : 'Fill in the details below. Your request will be added to your request list.';
+  const residentAttributes = staffEntry ? 'required placeholder="Enter resident full name"' : 'readonly';
+
+  return `
+    ${pageHead(title, description)}
+
+    <div class="panel panel-form">
+      <div class="notice">
+        Please provide accurate information so barangay personnel can review and process the request.
+      </div>
+
+      <form onsubmit="submitRequest(event)">
+        <div class="form-grid">
+          <div class="field">
+            <label>Resident name</label>
+            <input id="reqResident" value="${staffEntry ? '' : esc(current.name)}" ${residentAttributes}>
+          </div>
+
+          <div class="field">
+            <label>Date received / submitted</label>
+            <input type="date" id="reqDate" value="${today()}" required>
+          </div>
+
+          <div class="field span-2">
+            <label>Request type</label>
+            <select id="reqType" required>
+              <option value="">Select a service</option>
+              <option>Barangay Clearance</option>
+              <option>Certificate of Residency</option>
+              <option>Certificate of Indigency</option>
+              <option>Barangay ID</option>
+              <option>Business Clearance</option>
+              <option>Complaint / Concern</option>
+              <option>Other</option>
+            </select>
+          </div>
+
+          <div class="field span-2">
+            <label>Request description</label>
+            <textarea id="reqDesc" required minlength="8" placeholder="Briefly explain the purpose of your request or concern..."></textarea>
+          </div>
+        </div>
+
+        <button class="btn btn-primary">Submit request</button>
+      </form>
+    </div>`;
+}
+
+function submitRequest(event) {
+  event.preventDefault();
+
+  const lastNumber = Math.max(0, ...data.requests.map((r) => Number(r.id.split('-').pop()) || 0));
+  const id = 'SG-' + new Date().getFullYear() + '-' + String(lastNumber + 1).padStart(3, '0');
+  const residentName = ($('reqResident')?.value || current.name).trim();
+
+  const request = {
+    id,
+    resident: residentName,
+    username: current.role === 'resident' ? current.username : 'staff-record-' + id,
+    type: $('reqType').value,
+    date: $('reqDate').value,
+    description: $('reqDesc').value.trim(),
+    status: 'Pending',
+    updated: today(),
+    created: today(),
+  };
+
+  data.requests.push(request);
+  save();
+  toast('Request submitted. Reference: ' + id);
+  go('myrequests');
+}
+
+// ---------- Page: Request list ----------
+
+function requestList() {
+  const list = page === 'myrequests' ? visibleRequests() : allRequests();
+
+  let title = current.role === 'official_captain' ? 'All Service Requests' : 'Manage Service Requests';
+  if (page === 'myrequests') title = 'My Requests';
+  if (page === 'history') title = 'Request History';
+
+  let description = 'Search, review, and update service request records.';
+  if (current.role === 'resident') description = 'Check the status and details of your submitted requests.';
+  if (page === 'history') description = 'Review recorded service requests and their current statuses.';
+
+  const typeOptions = [...new Set(data.requests.map((r) => r.type))]
+    .map((type) => `<option>${esc(type)}</option>`)
+    .join('');
+
+  return `
+    ${pageHead(title, description)}
+
+    <div class="panel">
+      <div class="toolbar">
+        <input class="search" id="searchBox" placeholder="Search by resident, request ID or type..." oninput="filterTable()">
+        <select id="statusFilter" onchange="filterTable()">
+          <option value="">All statuses</option>
+          <option>Pending</option>
+          <option>Processing</option>
+          <option>Completed</option>
+        </select>
+        <select id="typeFilter" onchange="filterTable()">
+          <option value="">All request types</option>
+          ${typeOptions}
+        </select>
+      </div>
+      <div id="requestTable">${tableHTML(list)}</div>
+    </div>`;
+}
+
+function filterTable() {
+  const query = ($('searchBox')?.value || '').toLowerCase();
+  const status = $('statusFilter')?.value || '';
+  const type = $('typeFilter')?.value || '';
+  const source = page === 'myrequests' ? visibleRequests() : allRequests();
+
+  const filtered = source.filter((r) => {
+    const text = [r.id, r.resident, r.type, r.description].join(' ').toLowerCase();
+    return (!query || text.includes(query)) && (!status || r.status === status) && (!type || r.type === type);
+  });
+
+  $('requestTable').innerHTML = tableHTML(filtered);
+}
+
+// ---------- Request details modal ----------
+
+function showDetails(id) {
+  selectedId = id;
+  const r = data.requests.find((request) => request.id === id);
+  if (!r) return;
+
+  // Only staff / secretary can change the status
+  const canUpdate = current.role === 'staff_secretary';
+
+  const statusOptions = ['Pending', 'Processing', 'Completed']
+    .map((status) => `<option ${r.status === status ? 'selected' : ''}>${status}</option>`)
+    .join('');
+
+  const updateSection = canUpdate
+    ? `
+      <div class="update-box">
+        <h3>Update request status</h3>
+        <div class="field">
+          <label>Approved status options</label>
+          <select id="newStatus">${statusOptions}</select>
+        </div>
+        <button class="btn btn-primary" onclick="updateStatus()">Save status update</button>
+      </div>`
+    : '';
+
+  $('modalRoot').innerHTML = `
+    <div class="modal-backdrop" onclick="if (event.target === this) closeModal()">
+      <div class="modal">
+        <div class="modal-head">
+          <h2>Request details</h2>
+          <button class="close" onclick="closeModal()">×</button>
+        </div>
+        <div class="detail-grid">
+          ${detailItem('Request ID', r.id)}
+          ${detailItem('Current status', statusTag(r.status))}
+          ${detailItem('Resident name', esc(r.resident))}
+          ${detailItem('Request type', esc(r.type))}
+          ${detailItem('Date received', r.date)}
+          ${detailItem('Last updated', r.updated)}
+          ${detailItem('Request description', esc(r.description), 'span-2')}
+        </div>
+        ${updateSection}
+      </div>
+    </div>`;
+}
+
+function updateStatus() {
+  const request = data.requests.find((r) => r.id === selectedId);
+  request.status = $('newStatus').value;
+  request.updated = today();
+  save();
+  closeModal();
+  render();
+  toast('Request status updated successfully.');
+}
+
+function closeModal() {
+  $('modalRoot').innerHTML = '';
+}
+
+// ---------- Page: Reports ----------
+
+function reports() {
+  const list = allRequests();
+  const total = list.length;
+  const types = [...new Set(list.map((r) => r.type))];
+
+  const typeRows = types
+    .map((type) => {
+      const count = list.filter((r) => r.type === type).length;
+      const percent = total ? (count / total) * 100 : 0;
+      return `
+        <div class="type-row">
+          <div class="type-label">
+            <b>${esc(type)}</b>
+            <span>${count} request(s)</span>
+          </div>
+          <div class="bar">
+            <div class="bar-fill" style="width: ${percent}%"></div>
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  return `
+    ${pageHead('Service Request Summary', 'A summary of barangay service requests and their current statuses.')}
+
+    <section class="grid stats">
+      ${statCard('Total requests', total, '▤', 'All recorded requests')}
+      ${statCard('Pending', countStatus(list, 'Pending'), '◷', 'Awaiting action')}
+      ${statCard('Processing', countStatus(list, 'Processing'), '↻', 'In progress')}
+      ${statCard('Completed', countStatus(list, 'Completed'), '✓', 'Finished requests')}
+    </section>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h3>Requests by service type</h3>
+        <span class="muted">${types.length} categories</span>
+      </div>
+      ${typeRows || '<div class="empty">No records yet.</div>'}
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h3>Current request records</h3>
+        <button class="btn btn-light" onclick="go('requests')">View records</button>
+      </div>
+      ${tableHTML(list.slice(0, 8))}
+    </div>`;
+}
+
+// ---------- Startup ----------
+
+// Save the initial data so all prototype actions survive a refresh
+if (!localStorage.getItem(KEY)) save();
