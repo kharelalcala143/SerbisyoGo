@@ -1,5 +1,6 @@
-const KEY = 'serbisyoGoData_v1';
-const PENDING_KEY = 'serbisyoGoPendingRegistrations';
+const SUPABASE_URL = 'https://gvscesulzerskdgqnpem.supabase.co';
+
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_YaDcoN7WroEvHQJ0h3sSVw__6HyFW7K';
 
 const ROLE_LABELS = {
   resident: 'RESIDENT',
