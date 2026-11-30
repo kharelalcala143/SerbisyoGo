@@ -70,6 +70,122 @@ let page = 'dashboard';
 let selectedId = null; // request open in the modal
 let authMode = 'login';
 
+
+// ---------- Supabase connection ----------
+const SUPABASE_URL = 'https://vdcxgozcvrukpzjfwrjz.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_PwUlRYWjHR21bOL7fUYFrA_UXSZYtMv';
+const AUTH_FUNCTION_URL = `${SUPABASE_URL}/functions/v1/username-auth`;
+const SESSION_KEY = 'serbisyoGoSupabaseSession';
+let accessToken = null;
+let isDemoSession = false;
+
+async function callUsernameAuth(payload) {
+  const response = await fetch(AUTH_FUNCTION_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'apikey': SUPABASE_PUBLISHABLE_KEY
+    },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Authentication request failed.');
+  return result;
+}
+
+function saveSupabaseSession(session) {
+  accessToken = session.access_token;
+  localStorage.setItem(SESSION_KEY, JSON.stringify({
+    access_token: session.access_token,
+    refresh_token: session.refresh_token,
+    expires_at: session.expires_at
+  }));
+}
+
+async function supabaseRequest(tablePath, options = {}) {
+  if (!accessToken) throw new Error('Your session has expired. Please log in again.');
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/${tablePath}`, {
+    ...options,
+    headers: {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=representation',
+      ...(options.headers || {})
+    }
+  });
+  const raw = await response.text();
+  const result = raw ? JSON.parse(raw) : null;
+  if (!response.ok) throw new Error(result?.message || result?.details || 'Supabase database request failed.');
+  return result;
+}
+
+async function loadSupabaseRequests() {
+  const rows = await supabaseRequest(
+    'service_requests?select=id,request_code,resident_id,request_type,request_date,description,status,created_at,updated_at,profiles(full_name,username)&order=created_at.desc'
+  );
+  data.requests = (rows || []).map(row => ({
+    id: row.request_code || row.id,
+    uuid: row.id,
+    residentId: row.resident_id,
+    resident: row.profiles?.full_name || current?.name || 'Resident',
+    username: row.profiles?.username || current?.username || '',
+    type: row.request_type,
+    date: row.request_date,
+    description: row.description,
+    status: row.status,
+    updated: (row.updated_at || '').slice(0, 10),
+    created: (row.created_at || '').slice(0, 10)
+  }));
+}
+
+async function restoreSupabaseSession() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+    if (!saved?.access_token) return;
+    accessToken = saved.access_token;
+    const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      headers: {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${accessToken}`
+      }
+    });
+    if (!response.ok) {
+      accessToken = null;
+      localStorage.removeItem(SESSION_KEY);
+      return;
+    }
+    const authUser = await response.json();
+    const profiles = await supabaseRequest(
+      `profiles?id=eq.${encodeURIComponent(authUser.id)}&select=id,full_name,username,role`
+    );
+    if (!profiles?.length) throw new Error('Your account profile was not found.');
+    current = {
+      id: authUser.id,
+      name: profiles[0].full_name,
+      username: profiles[0].username,
+      role: profiles[0].role
+    };
+    isDemoSession = false;
+    await loadSupabaseRequests();
+    showApplication();
+  } catch (error) {
+    console.warn('Could not restore Supabase session:', error);
+  }
+}
+
+function showApplication() {
+  $('auth').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('userName').textContent = current.name;
+  $('avatar').textContent = current.name.charAt(0).toUpperCase();
+  $('roleTag').textContent = ROLE_LABELS[current.role] || current.role.toUpperCase();
+  page = 'dashboard';
+  renderNav();
+  render();
+}
+
+
 // ---------- Helpers ----------
 
 function $(id) {
@@ -141,24 +257,41 @@ function setAuthMode(mode) {
   $('authTitle').textContent = isLogin ? 'Welcome back' : 'Create your account';
   $('authSub').textContent = isLogin
     ? 'Sign in to continue to your account.'
-    : 'Register as a resident to submit and track requests.';
+    : 'Choose the account type that matches your barangay role.';
+  if (!isLogin) registrationRoleChanged();
 }
 
-function login(event) {
+async function login(event) {
   event.preventDefault();
-
   const username = $('loginUser').value.trim().toLowerCase();
   const password = $('loginPass').value;
-  const role = $('loginRole').value;
-
-  const found = data.users.find(
-    (user) => user.username.toLowerCase() === username && user.password === password && user.role === role,
-  );
-
-  if (!found) return toast('Username, password, or selected role is incorrect.');
-  enter(found);
+  const selectedRole = $('loginRole').value;
+  try {
+    const result = await callUsernameAuth({ action: 'login', username, password });
+    if (result.pendingApproval) {
+      throw new Error('Your barangay personnel account is still awaiting approval.');
+    }
+    if (!result.session?.access_token || !result.user) {
+      throw new Error('The login service did not return a valid session.');
+    }
+    if (result.profile?.role !== selectedRole) {
+      throw new Error('The selected role does not match your approved account role.');
+    }
+    saveSupabaseSession(result.session);
+    current = {
+      id: result.user.id,
+      name: result.profile.full_name,
+      username: result.profile.username,
+      role: result.profile.role
+    };
+    isDemoSession = false;
+    await loadSupabaseRequests();
+    showApplication();
+    toast('Logged in successfully.');
+  } catch (error) {
+    toast(error.message || 'Unable to log in.');
+  }
 }
-
 function registrationRoleChanged() {
   const role = $('regRole')?.value;
   const note = $('regRoleNote');
@@ -170,47 +303,45 @@ function registrationRoleChanged() {
       : 'Barangay personnel registrations require verification and approval before access is granted.';
 }
 
-function register(event) {
+async function register(event) {
   event.preventDefault();
-
   const name = $('regName').value.trim();
   const username = $('regUser').value.trim().toLowerCase();
   const password = $('regPass').value;
   const requestedRole = $('regRole').value;
 
   if (password !== $('regConfirm').value) return toast('Passwords do not match.');
-  if (data.users.some((user) => user.username.toLowerCase() === username)) {
-    return toast('That username is already taken.');
-  }
   if (password.length < 8) return toast('Password must be at least 8 characters.');
 
-  // Personnel accounts wait for approval
-  if (requestedRole !== 'resident') {
-    const pending = {
-      name,
+  try {
+    const result = await callUsernameAuth({
+      action: 'register',
+      fullName: name,
       username,
-      role: requestedRole,
-      approvalStatus: 'Pending',
-      submittedAt: today(),
-    };
-    const list = JSON.parse(localStorage.getItem(PENDING_KEY) || '[]');
-    list.push(pending);
-    localStorage.setItem(PENDING_KEY, JSON.stringify(list));
+      password,
+      requestedRole
+    });
 
-    $('registerForm').reset();
-    setAuthMode('login');
-    return toast(
-      'Registration submitted for barangay verification. Access will be available after approval.',
-    );
+    if (result.pendingApproval) {
+      $('registerForm').reset();
+      registrationRoleChanged();
+      setAuthMode('login');
+      return toast(result.message || 'Registration submitted for barangay verification.');
+    }
+
+    if (!result.session?.access_token || !result.user) {
+      throw new Error('Account created. Please log in using your username and password.');
+    }
+    saveSupabaseSession(result.session);
+    current = { id: result.user.id, name, username, role: 'resident' };
+    isDemoSession = false;
+    await loadSupabaseRequests();
+    showApplication();
+    toast('Resident account created successfully.');
+  } catch (error) {
+    toast(error.message || 'Registration failed.');
   }
-
-  const user = { name, username, password, role: 'resident' };
-  data.users.push(user);
-  save();
-  toast('Resident account created. You are now logged in.');
-  enter(user);
 }
-
 function toggleDemo() {
   const box = $('demoOptions');
   const opening = box.classList.contains('hidden');
@@ -220,25 +351,23 @@ function toggleDemo() {
 
 function demoLogin() {
   const role = $('demoRole').value;
-  enter(data.users.find((user) => user.role === role));
+  const demoUser = data.users.find((user) => user.role === role);
+  if (!demoUser) return toast('Demo account is unavailable.');
+  isDemoSession = true;
+  accessToken = null;
+  enter(demoUser);
 }
 
 function enter(user) {
   current = user;
-
-  $('auth').classList.add('hidden');
-  $('app').classList.remove('hidden');
-  $('userName').textContent = user.name;
-  $('avatar').textContent = user.name.charAt(0).toUpperCase();
-  $('roleTag').textContent = ROLE_LABELS[user.role] || user.role.toUpperCase();
-
-  page = 'dashboard';
-  renderNav();
-  render();
+  showApplication();
 }
 
 function logout() {
   current = null;
+  accessToken = null;
+  isDemoSession = false;
+  localStorage.removeItem(SESSION_KEY);
   $('app').classList.add('hidden');
   $('auth').classList.remove('hidden');
   $('loginPass').value = '';
@@ -522,29 +651,55 @@ function newRequest() {
     </div>`;
 }
 
-function submitRequest(event) {
+async function submitRequest(event) {
   event.preventDefault();
 
-  const lastNumber = Math.max(0, ...data.requests.map((r) => Number(r.id.split('-').pop()) || 0));
-  const id = 'SG-' + new Date().getFullYear() + '-' + String(lastNumber + 1).padStart(3, '0');
-  const residentName = ($('reqResident')?.value || current.name).trim();
+  if (isDemoSession) {
+    const lastNumber = Math.max(0, ...data.requests.map(r => Number(String(r.id).split('-').pop()) || 0));
+    const id = 'SG-' + new Date().getFullYear() + '-' + String(lastNumber + 1).padStart(3, '0');
+    const residentName = ($('reqResident')?.value || current.name).trim();
+    data.requests.push({
+      id, resident: residentName,
+      username: current.role === 'resident' ? current.username : 'staff-record-' + id,
+      type: $('reqType').value, date: $('reqDate').value,
+      description: $('reqDesc').value.trim(), status: 'Pending',
+      updated: today(), created: today()
+    });
+    save();
+    toast('Demo request saved locally. Reference: ' + id);
+    return go(current.role === 'resident' ? 'myrequests' : 'requests');
+  }
 
-  const request = {
-    id,
-    resident: residentName,
-    username: current.role === 'resident' ? current.username : 'staff-record-' + id,
-    type: $('reqType').value,
-    date: $('reqDate').value,
-    description: $('reqDesc').value.trim(),
-    status: 'Pending',
-    updated: today(),
-    created: today(),
-  };
+  try {
+    let residentId = current.id;
+    if (current.role === 'staff_secretary') {
+      const residentName = $('reqResident').value.trim();
+      const matches = await supabaseRequest(
+        `profiles?full_name=ilike.${encodeURIComponent(residentName)}&select=id,full_name&limit=2`
+      );
+      if (!matches?.length) {
+        return toast('No registered resident with that exact name was found. Ask the resident to register first.');
+      }
+      if (matches.length > 1) return toast('More than one resident has that name. Please ask the resident for their exact account username.');
+      residentId = matches[0].id;
+    }
 
-  data.requests.push(request);
-  save();
-  toast('Request submitted. Reference: ' + id);
-  go('myrequests');
+    await supabaseRequest('service_requests', {
+      method: 'POST',
+      body: JSON.stringify({
+        resident_id: residentId,
+        request_type: $('reqType').value,
+        request_date: $('reqDate').value,
+        description: $('reqDesc').value.trim(),
+        status: 'Pending'
+      })
+    });
+    await loadSupabaseRequests();
+    toast('Request saved to Supabase.');
+    go(current.role === 'resident' ? 'myrequests' : 'requests');
+  } catch (error) {
+    toast(error.message || 'Unable to save request.');
+  }
 }
 
 // ---------- Page: Request list ----------
@@ -646,16 +801,33 @@ function showDetails(id) {
     </div>`;
 }
 
-function updateStatus() {
-  const request = data.requests.find((r) => r.id === selectedId);
-  request.status = $('newStatus').value;
-  request.updated = today();
-  save();
-  closeModal();
-  render();
-  toast('Request status updated successfully.');
-}
+async function updateStatus() {
+  const request = data.requests.find(r => r.id === selectedId);
+  if (!request) return;
+  const newStatus = $('newStatus').value;
 
+  if (isDemoSession) {
+    request.status = newStatus;
+    request.updated = today();
+    save();
+    closeModal();
+    render();
+    return toast('Demo status updated locally.');
+  }
+
+  try {
+    await supabaseRequest(`service_requests?id=eq.${encodeURIComponent(request.uuid)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: newStatus })
+    });
+    await loadSupabaseRequests();
+    closeModal();
+    render();
+    toast('Request status updated in Supabase.');
+  } catch (error) {
+    toast(error.message || 'Unable to update request status.');
+  }
+}
 function closeModal() {
   $('modalRoot').innerHTML = '';
 }
@@ -713,5 +885,6 @@ function reports() {
 
 // ---------- Startup ----------
 
-// Save the initial data so all prototype actions survive a refresh
+// Local data is retained only for the optional demo mode.
 if (!localStorage.getItem(KEY)) save();
+restoreSupabaseSession();
