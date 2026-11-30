@@ -100,7 +100,9 @@ function saveSupabaseSession(session) {
   localStorage.setItem(SESSION_KEY, JSON.stringify({
     access_token: session.access_token,
     refresh_token: session.refresh_token,
-    expires_at: session.expires_at
+    expires_at: session.expires_at,
+    expires_in: session.expires_in,
+    token_type: session.token_type
   }));
 }
 
@@ -182,40 +184,92 @@ async function loadSupabaseRequests() {
 }
 
 
+
 async function restoreSupabaseSession() {
   try {
-    const saved = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-    if (!saved?.access_token) return;
-    accessToken = saved.access_token;
-    const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    const saved = JSON.parse(
+      localStorage.getItem(SESSION_KEY) || 'null'
+    );
+
+    if (!saved?.access_token || !saved?.refresh_token) return;
+
+    let session = saved;
+
+    // Check whether the access token is still valid.
+    let response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
       headers: {
         apikey: SUPABASE_PUBLISHABLE_KEY,
-        Authorization: `Bearer ${accessToken}`
+        Authorization: `Bearer ${session.access_token}`
       }
     });
+
+    // Refresh expired access token.
     if (!response.ok) {
-      accessToken = null;
-      localStorage.removeItem(SESSION_KEY);
-      return;
+      const refreshResponse = await fetch(
+        `${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`,
+        {
+          method: 'POST',
+          headers: {
+            apikey: SUPABASE_PUBLISHABLE_KEY,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            refresh_token: session.refresh_token
+          })
+        }
+      );
+
+      if (!refreshResponse.ok) {
+        accessToken = null;
+        current = null;
+        localStorage.removeItem(SESSION_KEY);
+        return;
+      }
+
+      session = await refreshResponse.json();
+      saveSupabaseSession(session);
+
+      response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: `Bearer ${session.access_token}`
+        }
+      });
     }
+
+    if (!response.ok) {
+      throw new Error('Unable to restore your account session.');
+    }
+
     const authUser = await response.json();
+
+    accessToken = session.access_token;
+
     const profiles = await supabaseRequest(
       `profiles?id=eq.${encodeURIComponent(authUser.id)}&select=id,full_name,username,role`
     );
-    if (!profiles?.length) throw new Error('Your account profile was not found.');
+
+    if (!profiles?.length) {
+      throw new Error('Your account profile was not found.');
+    }
+
     current = {
       id: authUser.id,
       name: profiles[0].full_name,
       username: profiles[0].username,
       role: profiles[0].role
     };
+
     isDemoSession = false;
+
     await loadSupabaseRequests();
     showApplication();
+
   } catch (error) {
     console.warn('Could not restore Supabase session:', error);
   }
 }
+
 
 function showApplication() {
   $('auth').classList.add('hidden');
