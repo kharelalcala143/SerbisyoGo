@@ -262,37 +262,85 @@ function setAuthMode(mode) {
   if (!isLogin) registrationRoleChanged();
 }
 
+
 async function login(event) {
   event.preventDefault();
+
   const username = $('loginUser').value.trim().toLowerCase();
   const password = $('loginPass').value;
   const selectedRole = $('loginRole').value;
+
+  // =====================================
+  // 1. CHECK DEMO ACCOUNTS FIRST
+  // =====================================
+  const demoUser = data.users.find(
+    (user) =>
+      user.username.toLowerCase() === username &&
+      user.password === password
+  );
+
+  if (demoUser) {
+    if (demoUser.role !== selectedRole) {
+      return toast('The selected role does not match the demo account.');
+    }
+
+    isDemoSession = true;
+    accessToken = null;
+
+    enter(demoUser);
+    toast('Logged in successfully using Demo Mode.');
+    return;
+  }
+
+  // =====================================
+  // 2. CHECK REAL SUPABASE ACCOUNTS
+  // =====================================
   try {
-    const result = await callUsernameAuth({ action: 'login', username, password });
+    const result = await callUsernameAuth({
+      action: 'login',
+      username,
+      password
+    });
+
     if (result.pendingApproval) {
-      throw new Error('Your barangay personnel account is still awaiting approval.');
+      throw new Error(
+        'Your barangay personnel account is still awaiting approval.'
+      );
     }
+
     if (!result.session?.access_token || !result.user) {
-      throw new Error('The login service did not return a valid session.');
+      throw new Error(
+        'The login service did not return a valid session.'
+      );
     }
+
     if (result.profile?.role !== selectedRole) {
-      throw new Error('The selected role does not match your approved account role.');
+      throw new Error(
+        'The selected role does not match your approved account role.'
+      );
     }
+
     saveSupabaseSession(result.session);
+
     current = {
       id: result.user.id,
       name: result.profile.full_name,
       username: result.profile.username,
       role: result.profile.role
     };
+
     isDemoSession = false;
+
     await loadSupabaseRequests();
     showApplication();
+
     toast('Logged in successfully.');
+
   } catch (error) {
     toast(error.message || 'Unable to log in.');
   }
 }
+
 function registrationRoleChanged() {
   const role = $('regRole')?.value;
   const note = $('regRoleNote');
