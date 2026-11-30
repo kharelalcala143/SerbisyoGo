@@ -3,7 +3,7 @@
 This package keeps the existing HTML/CSS interface and replaces real-account authentication and service-request storage with Supabase.
 
 ## Supabase project
-- Project URL: `https://vdcxgozcvrukpzjfwrjz.supabase.co`
+- Project URL: `https://gvscesulzerskdgqnpem.supabase.co`
 - Edge Function: `username-auth`
 - Public browser key: publishable key in `script.js` (safe to expose when RLS is enabled)
 - Never place the Supabase service-role/secret key in frontend files or GitHub.
