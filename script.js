@@ -168,19 +168,20 @@ async function loadSupabaseRequests() {
   );
 
   data.requests = (rows || []).map(row => ({
-    id: row.id,
-    uuid: row.id,
-    residentId: row.resident_id,
-    resident: row.profiles?.full_name || 'Resident',
-    username: row.profiles?.username || '',
-    type: row.service_name,
-    subject: row.subject,
-    date: (row.created_at || '').slice(0, 10),
-    description: row.description,
-    status: row.status,
-    updated: (row.updated_at || '').slice(0, 10),
-    created: (row.created_at || '').slice(0, 10)
-  }));
+  id: row.id,
+  uuid: row.id,
+  residentId: row.resident_id,
+  resident: row.profiles?.full_name || 'Resident',
+  username: row.profiles?.username || '',
+  type: row.service_name,
+  subject: row.subject,
+  date: (row.created_at || '').slice(0, 10),
+  description: row.description,
+  status: displayStatus(row.status),
+  dbStatus: row.status,
+  updated: (row.updated_at || '').slice(0, 10),
+  created: (row.created_at || '').slice(0, 10)
+}));
 }
 
 
