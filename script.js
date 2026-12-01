@@ -455,6 +455,7 @@ function setAuthMode(mode) {
 }
 
 
+
 async function login(event) {
   event.preventDefault();
 
@@ -473,16 +474,18 @@ async function login(event) {
 
   if (demoUser) {
     if (demoUser.role !== selectedRole) {
-      return toast('The selected role does not match the demo account.');
+      return toast(
+        'The selected role does not match the demo account.'
+      );
     }
 
-    if (demoUser) {
     console.log('LOGIN MODE: DEMO ACCOUNT');
 
     isDemoSession = true;
     accessToken = null;
 
     enter(demoUser);
+
     toast('Logged in successfully using Demo Mode.');
     return;
   }
@@ -515,11 +518,15 @@ async function login(event) {
       );
     }
 
+    // Save Supabase session
     saveSupabaseSession(result.session);
 
     console.log('LOGIN MODE: SUPABASE');
     console.log('ACCESS TOKEN EXISTS:', Boolean(accessToken));
-    console.log('SESSION SAVED:', Boolean(localStorage.getItem(SESSION_KEY)));
+    console.log(
+      'SESSION SAVED:',
+      Boolean(localStorage.getItem(SESSION_KEY))
+    );
 
     current = {
       id: result.user.id,
@@ -530,15 +537,21 @@ async function login(event) {
 
     isDemoSession = false;
 
+    // Load service requests
     await loadSupabaseRequests();
+
+    // Open application
     showApplication();
 
     toast('Logged in successfully.');
 
   } catch (error) {
+    console.error('Login error:', error);
+
     toast(error.message || 'Unable to log in.');
   }
 }
+
 
 function registrationRoleChanged() {
   const role = $('regRole')?.value;
