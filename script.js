@@ -767,6 +767,11 @@ function newRequest() {
           </div>
 
           <div class="field">
+  <label>Date received / submitted</label>
+  <input type="date" id="reqDate" value="${today()}" required>
+</div>
+
+          <div class="field">
             <label>Date received / submitted</label>
             <input type="date" id="reqDate" value="${today()}" required>
           </div>
