@@ -1,5 +1,10 @@
+
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+
+// =====================================
+// CORS CONFIGURATION
+// =====================================
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -8,80 +13,86 @@ const cors = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+// =====================================
+// RESPONSE HELPER
+// =====================================
+
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { ...cors, "Content-Type": "application/json" },
+    headers: {
+      ...cors,
+      "Content-Type": "application/json",
+    },
   });
+
+// =====================================
+// AUTHORIZATION HELPER
+// =====================================
 
 const getBearerToken = (req: Request) => {
   const header = req.headers.get("Authorization") || "";
   return header.startsWith("Bearer ") ? header.slice(7) : "";
 };
 
+// =====================================
+// MAIN EDGE FUNCTION
+// =====================================
+
 Deno.serve(async (req: Request) => {
+
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: cors });
   }
 
   if (req.method !== "POST") {
-    return reply({ error: "Method not allowed" }, 405);
+    return reply({ error: "Method not allowed." }, 405);
   }
 
   try {
-    
-const {
-  action,
-  username: rawUsername,
-  password,
-  fullName,
-  requestedRole,
-} = await req.json();
 
-const username =
-  typeof rawUsername === "string"
-    ? rawUsername.trim().toLowerCase()
-    : "";
+    // =====================================
+    // GET REQUEST DATA
+    // =====================================
 
-// Validate username and password only for registration and login.
-// Other actions, such as listApplications, do not need them.
-if (action === "register" || action === "login") {
-  if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(username)) {
-    return reply({
-      error: "Username must be 3–30 characters and use letters, numbers, dots, underscores or hyphens.",
-    }, 400);
-  }
+    const body = await req.json();
 
-  if (
-    typeof password !== "string" ||
-    password.length === 0 ||
-    password.length > 72
-  ) {
-    return reply({
-      error: "Please enter a valid password.",
-    }, 400);
-  }
+    const {
+      action,
+      username: rawUsername,
+      password,
+      fullName,
+      requestedRole,
+      barangay_id: rawBarangayId,
+      applicationId,
+      decision,
+      reviewNote,
+    } = body;
 
-  if (action === "register" && password.length < 8) {
-    return reply({
-      error: "New passwords must be at least 8 characters.",
-    }, 400);
-  }
-}
-
-
-    const barangayId =
-      typeof rawBarangayId === "string" ? rawBarangayId.trim() : "";
     const username =
       typeof rawUsername === "string"
         ? rawUsername.trim().toLowerCase()
         : "";
 
+    const barangayId =
+      typeof rawBarangayId === "string"
+        ? rawBarangayId.trim()
+        : "";
+
+    // =====================================
+    // SUPABASE CONFIGURATION
+    // =====================================
+
     const url = Deno.env.get("SUPABASE_URL")!;
-    const secretKeys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")!);
-    const publishableKeys = JSON.parse(
-      Deno.env.get("SUPABASE_PUBLISHABLE_KEYS")!,
+
+    const secretKeys = JSON.parse(
+      Deno.env.get("SUPABASE_SECRET_KEYS")!
     );
+
+    const publishableKeys = JSON.parse(
+      Deno.env.get("SUPABASE_PUBLISHABLE_KEYS")!
+    );
+
     const serviceKey = secretKeys.default;
     const publishableKey = publishableKeys.default;
 
@@ -89,22 +100,37 @@ if (action === "register" || action === "login") {
       auth: { persistSession: false },
     });
 
-    // Protected personnel-review actions require an authenticated active official.
-    if (action === "listApplications" || action === "reviewApplication") {
+    // =====================================
+    // LIST AND REVIEW ACCOUNT APPLICATIONS
+    // =====================================
+
+    if (
+      action === "listApplications" ||
+      action === "reviewApplication"
+    ) {
+
       const token = getBearerToken(req);
+
       if (!token) {
-        return reply({ error: "Please log in again to review applications." }, 401);
+        return reply({
+          error: "Please log in again to review applications.",
+        }, 401);
       }
 
       const { data: authData, error: authError } =
         await admin.auth.getUser(token);
+
       if (authError || !authData.user) {
-        return reply({ error: "Your session is invalid. Please log in again." }, 401);
+        return reply({
+          error: "Your session is invalid. Please log in again.",
+        }, 401);
       }
+
+      // Verify official account
 
       const { data: actor, error: actorError } = await admin
         .from("profiles")
-        .select("id,role,account_status,barangay_id,full_name")
+        .select("id, role, account_status, barangay_id")
         .eq("id", authData.user.id)
         .single();
 
@@ -116,96 +142,154 @@ if (action === "register" || action === "login") {
         !actor.barangay_id
       ) {
         return reply({
-          error: "Only an active Barangay Official / Captain can review applications.",
+          error:
+            "Only an active Barangay Official / Captain can review applications.",
         }, 403);
       }
 
+      // =====================================
+      // LIST APPLICATIONS
+      // =====================================
+
       if (action === "listApplications") {
-        const { data: applications, error: listError } = await admin
-          .from("account_applications")
-          .select(
-            "id,user_id,requested_role,barangay_id,applicant_note,status,created_at",
-          )
-          .eq("barangay_id", actor.barangay_id)
-          .order("created_at", { ascending: false });
+
+        const { data: applications, error: listError } =
+          await admin
+            .from("account_applications")
+            .select(`
+              id,
+              user_id,
+              requested_role,
+              barangay_id,
+              applicant_note,
+              status,
+              created_at
+            `)
+            .eq("barangay_id", actor.barangay_id)
+            .order("created_at", { ascending: false });
 
         if (listError) throw listError;
 
-        const userIds = [...new Set((applications || []).map((app) => app.user_id))];
-        let profileMap = new Map<string, Record<string, unknown>>();
+        const userIds = [
+          ...new Set(
+            (applications || []).map((app) => app.user_id)
+          ),
+        ];
 
-        if (userIds.length) {
-          const { data: profiles, error: profilesError } = await admin
-            .from("profiles")
-            .select("id,full_name,username")
-            .in("id", userIds);
+        let profileMap = new Map<
+          string,
+          { full_name?: string; username?: string }
+        >();
+
+        if (userIds.length > 0) {
+
+          const { data: profiles, error: profilesError } =
+            await admin
+              .from("profiles")
+              .select("id, full_name, username")
+              .in("id", userIds);
 
           if (profilesError) throw profilesError;
+
           profileMap = new Map(
-            (profiles || []).map((profile) => [profile.id, profile]),
+            (profiles || []).map((profile) => [
+              profile.id,
+              profile,
+            ])
           );
         }
 
-        const result = (applications || []).map((app) => ({
-          ...app,
-          full_name: profileMap.get(app.user_id)?.full_name || "Applicant",
-          username: profileMap.get(app.user_id)?.username || "",
-        }));
+        const formattedApplications = (applications || []).map(
+          (app) => ({
+            ...app,
+            full_name:
+              profileMap.get(app.user_id)?.full_name || "Applicant",
+            username:
+              profileMap.get(app.user_id)?.username || "",
+          })
+        );
 
-        return reply({ applications: result });
+        return reply({
+          applications: formattedApplications,
+        });
       }
+
+      // =====================================
+      // REVIEW APPLICATION
+      // =====================================
 
       if (
         typeof applicationId !== "string" ||
         !["approved", "rejected"].includes(decision)
       ) {
-        return reply({ error: "Invalid application review details." }, 400);
+        return reply({
+          error: "Invalid application review details.",
+        }, 400);
       }
 
-      const { data: application, error: applicationError } = await admin
-        .from("account_applications")
-        .select("id,user_id,requested_role,barangay_id,status")
-        .eq("id", applicationId)
-        .eq("barangay_id", actor.barangay_id)
-        .eq("status", "pending")
-        .maybeSingle();
+      const { data: application, error: applicationError } =
+        await admin
+          .from("account_applications")
+          .select(`
+            id,
+            user_id,
+            requested_role,
+            barangay_id,
+            status
+          `)
+          .eq("id", applicationId)
+          .eq("barangay_id", actor.barangay_id)
+          .eq("status", "pending")
+          .maybeSingle();
 
       if (applicationError) throw applicationError;
+
       if (!application) {
         return reply({
-          error: "This application was not found, is outside your barangay, or is no longer pending.",
+          error:
+            "Application not found or it has already been reviewed.",
         }, 404);
       }
 
-      const { data: applicantProfile, error: applicantProfileError } = await admin
-        .from("profiles")
-        .select("id,role,account_status,barangay_id")
-        .eq("id", application.user_id)
-        .eq("barangay_id", actor.barangay_id)
-        .maybeSingle();
+      // Verify applicant
 
-      if (applicantProfileError) throw applicantProfileError;
+      const { data: applicantProfile, error: applicantError } =
+        await admin
+          .from("profiles")
+          .select("id, role, account_status, barangay_id")
+          .eq("id", application.user_id)
+          .eq("barangay_id", actor.barangay_id)
+          .maybeSingle();
+
+      if (applicantError) throw applicantError;
+
       if (
         !applicantProfile ||
         applicantProfile.role !== "resident" ||
         applicantProfile.account_status !== "pending"
       ) {
         return reply({
-          error: "The applicant profile is missing or is no longer awaiting approval.",
+          error:
+            "Applicant profile is missing or is no longer awaiting approval.",
         }, 409);
       }
 
-      const profileChanges = decision === "approved"
-        ? {
-            role: application.requested_role,
-            account_status: "active",
-            updated_at: new Date().toISOString(),
-          }
-        : {
-            role: "resident",
-            account_status: "rejected",
-            updated_at: new Date().toISOString(),
-          };
+      // Determine approved role
+
+      const profileChanges =
+        decision === "approved"
+          ? {
+              role: application.requested_role,
+              account_status: "active",
+              updated_at: new Date().toISOString(),
+            }
+          : {
+              role: "resident",
+              account_status: "rejected",
+              updated_at: new Date().toISOString(),
+            };
+
+      // Update applicant profile
 
       const { error: profileUpdateError } = await admin
         .from("profiles")
@@ -215,11 +299,16 @@ if (action === "register" || action === "login") {
 
       if (profileUpdateError) throw profileUpdateError;
 
+      // Update application record
+
       const { error: applicationUpdateError } = await admin
         .from("account_applications")
         .update({
           status: decision,
-          review_note: typeof reviewNote === "string" ? reviewNote.trim() : null,
+          review_note:
+            typeof reviewNote === "string"
+              ? reviewNote.trim()
+              : null,
           reviewed_by: actor.id,
           reviewed_at: new Date().toISOString(),
         })
@@ -227,7 +316,9 @@ if (action === "register" || action === "login") {
         .eq("status", "pending");
 
       if (applicationUpdateError) {
-        // Best-effort rollback so the profile cannot be left in a mismatched state.
+
+        // Roll back profile update if necessary
+
         await admin
           .from("profiles")
           .update({
@@ -236,25 +327,33 @@ if (action === "register" || action === "login") {
             updated_at: new Date().toISOString(),
           })
           .eq("id", application.user_id);
+
         throw applicationUpdateError;
       }
 
       return reply({
         success: true,
-        message: decision === "approved"
-          ? "Application approved. The applicant can now log in using the approved role."
-          : "Application rejected. The applicant will not be able to access personnel features.",
+        message:
+          decision === "approved"
+            ? "Application approved successfully."
+            : "Application rejected successfully.",
       });
     }
 
+    // =====================================
+    // VALIDATE LOGIN AND REGISTRATION
+    // =====================================
+
     if (action !== "register" && action !== "login") {
-      return reply({ error: "Unsupported action." }, 400);
+      return reply({
+        error: "Unsupported action.",
+      }, 400);
     }
 
     if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(username)) {
       return reply({
         error:
-          "Username must be 3–30 characters and use letters, numbers, dots, underscores or hyphens.",
+          "Username must be 3-30 characters and use letters, numbers, dots, underscores or hyphens.",
       }, 400);
     }
 
@@ -263,140 +362,62 @@ if (action === "register" || action === "login") {
       password.length === 0 ||
       password.length > 72
     ) {
-      return reply({ error: "Please enter a valid password." }, 400);
+      return reply({
+        error: "Please enter a valid password.",
+      }, 400);
     }
 
     if (action === "register" && password.length < 8) {
-      return reply({ error: "New passwords must be at least 8 characters." }, 400);
-    }
-
-    
-    // =====================================
-    // LIST ACCOUNT APPLICATIONS
-    // =====================================
-    if (action === "listApplications") {
-      // Verify the logged-in user.
-      const authHeader = req.headers.get("Authorization");
-      const token = authHeader?.replace(/^Bearer\s+/i, "");
-
-      if (!token) {
-        return reply({ error: "Authentication required." }, 401);
-      }
-
-      const {
-        data: authData,
-        error: authError,
-      } = await admin.auth.getUser(token);
-
-      if (authError || !authData.user) {
-        return reply({ error: "Invalid or expired session." }, 401);
-      }
-
-      // Only active Official / Captain accounts may view applications.
-      const { data: official, error: officialError } = await admin
-        .from("profiles")
-        .select("role, account_status")
-        .eq("id", authData.user.id)
-        .single();
-
-      if (
-        officialError ||
-        official?.role !== "official" ||
-        official?.account_status !== "active"
-      ) {
-        return reply({
-          error: "Only an active Barangay Official / Captain can view applications.",
-        }, 403);
-      }
-
-      // Retrieve all submitted applications.
-      const { data: applications, error: applicationsError } =
-        await admin
-          .from("account_applications")
-          .select(`
-            id,
-            user_id,
-            requested_role,
-            barangay_id,
-            applicant_note,
-            status,
-            created_at
-          `)
-          .order("created_at", { ascending: false });
-
-      if (applicationsError) throw applicationsError;
-
-      // Retrieve the corresponding applicant profiles.
-      const userIds = [
-        ...new Set((applications || []).map(app => app.user_id))
-      ];
-
-      let profiles: any[] = [];
-
-      if (userIds.length > 0) {
-        const { data: profileData, error: profilesError } =
-          await admin
-            .from("profiles")
-            .select("id, full_name, username")
-            .in("id", userIds);
-
-        if (profilesError) throw profilesError;
-
-        profiles = profileData || [];
-      }
-
-      // Combine application records with applicant information.
-      const profileMap = new Map(
-        profiles.map(profile => [profile.id, profile])
-      );
-
-      const formattedApplications = (applications || []).map(app => {
-        const applicant = profileMap.get(app.user_id);
-
-        return {
-          id: app.id,
-          user_id: app.user_id,
-          full_name: applicant?.full_name || "Unknown Applicant",
-          username: applicant?.username || "",
-          requested_role: app.requested_role,
-          barangay_id: app.barangay_id,
-          applicant_note: app.applicant_note,
-          status: app.status,
-          created_at: app.created_at
-        };
-      });
-
       return reply({
-        applications: formattedApplications
-      });
+        error: "New passwords must be at least 8 characters.",
+      }, 400);
     }
-
 
     const email = `${username}@login.serbisyo.app`;
 
+    // =====================================
+    // REGISTER ACCOUNT
+    // =====================================
+
     if (action === "register") {
-      if (typeof fullName !== "string" || fullName.trim().length < 2) {
-        return reply({ error: "Enter your full name." }, 400);
+
+      if (
+        typeof fullName !== "string" ||
+        fullName.trim().length < 2
+      ) {
+        return reply({
+          error: "Enter your full name.",
+        }, 400);
       }
 
       if (
-        !["resident", "staff_secretary", "official_captain"].includes(
-          requestedRole,
-        )
+        ![
+          "resident",
+          "staff_secretary",
+          "official_captain",
+        ].includes(requestedRole)
       ) {
-        return reply({ error: "Choose a valid account type." }, 400);
+        return reply({
+          error: "Choose a valid account type.",
+        }, 400);
       }
 
-      const { data: existing, error: lookupError } = await admin
-        .from("profiles")
-        .select("id")
-        .eq("username", username)
-        .limit(1);
+      const { data: existing, error: lookupError } =
+        await admin
+          .from("profiles")
+          .select("id")
+          .eq("username", username)
+          .limit(1);
 
       if (lookupError) throw lookupError;
+
       if (existing?.length) {
-        return reply({ error: "That username is already taken." }, 409);
+        return reply({
+          error: "That username is already taken.",
+        }, 409);
       }
+
+      // Create authentication user
 
       const { data: created, error: createError } =
         await admin.auth.admin.createUser({
@@ -410,94 +431,165 @@ if (action === "register" || action === "login") {
         });
 
       if (createError) {
-        return reply({ error: createError.message, code: createError.code || null }, 400);
+        return reply({
+          error: createError.message,
+        }, 400);
       }
 
+      const userId = created.user.id;
+
+      // =====================================
+      // PERSONNEL REGISTRATION
+      // =====================================
+
       if (requestedRole !== "resident") {
+
         if (!barangayId) {
-          await admin.auth.admin.deleteUser(created.user.id);
-          return reply({ error: "Please provide your Barangay ID or name." }, 400);
+          await admin.auth.admin.deleteUser(userId);
+
+          return reply({
+            error:
+              "Please provide your Barangay ID or name.",
+          }, 400);
         }
 
-        const applicationRole = requestedRole === "staff_secretary"
-          ? "staff"
-          : "official";
+        const applicationRole =
+          requestedRole === "staff_secretary"
+            ? "staff"
+            : "official";
+
+        // Ensure profile is pending and assigned to barangay
+
+        const { error: profileError } = await admin
+          .from("profiles")
+          .update({
+            full_name: fullName.trim(),
+            username,
+            role: "resident",
+            account_status: "pending",
+            barangay_id: barangayId,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", userId);
+
+        if (profileError) {
+          await admin.auth.admin.deleteUser(userId);
+          throw profileError;
+        }
+
+        // Create application
 
         const { error: pendingError } = await admin
           .from("account_applications")
           .insert({
-            user_id: created.user.id,
+            user_id: userId,
             requested_role: applicationRole,
             barangay_id: barangayId,
             status: "pending",
           });
 
         if (pendingError) {
-          await admin.auth.admin.deleteUser(created.user.id);
+          await admin.auth.admin.deleteUser(userId);
           throw pendingError;
         }
 
         return reply({
+          success: true,
           pendingApproval: true,
           message:
             "Registration submitted. Your account is awaiting barangay approval.",
         }, 201);
       }
 
+      // =====================================
+      // RESIDENT REGISTRATION
+      // =====================================
+
       const client = createClient(url, publishableKey, {
         auth: { persistSession: false },
       });
 
       const { data: signedIn, error: signInError } =
-        await client.auth.signInWithPassword({ email, password });
+        await client.auth.signInWithPassword({
+          email,
+          password,
+        });
 
       if (signInError) throw signInError;
+
       return reply(signedIn, 201);
     }
 
-    // Login
+    // =====================================
+    // LOGIN
+    // =====================================
+
     const client = createClient(url, publishableKey, {
       auth: { persistSession: false },
     });
 
-    const { data, error } = await client.auth.signInWithPassword({
-      email,
-      password,
-    });
+    const { data, error } =
+      await client.auth.signInWithPassword({
+        email,
+        password,
+      });
 
     if (error || !data.user) {
-      return reply({ error: "Incorrect username or password." }, 401);
+      return reply({
+        error: "Incorrect username or password.",
+      }, 401);
     }
 
-    const { data: profile, error: profileError } = await admin
-      .from("profiles")
-      .select("role,full_name,username,account_status,barangay_id")
-      .eq("id", data.user.id)
-      .single();
+    // Retrieve profile
+
+    const { data: profile, error: profileError } =
+      await admin
+        .from("profiles")
+        .select(`
+          role,
+          full_name,
+          username,
+          account_status,
+          barangay_id
+        `)
+        .eq("id", data.user.id)
+        .single();
 
     if (profileError || !profile) {
       await client.auth.signOut();
-      throw new Error(profileError?.message || "Account profile not found.");
+
+      throw new Error(
+        profileError?.message || "Account profile not found."
+      );
     }
 
+    // Check personnel approval
+
     if (profile.account_status !== "active") {
-      const { data: application, error: applicationError } = await admin
-        .from("account_applications")
-        .select("status")
-        .eq("user_id", data.user.id)
-        .maybeSingle();
+
+      const { data: application, error: applicationError } =
+        await admin
+          .from("account_applications")
+          .select("status")
+          .eq("user_id", data.user.id)
+          .maybeSingle();
 
       if (applicationError) throw applicationError;
+
       await client.auth.signOut();
 
       if (application?.status === "pending") {
         return reply({
           pendingApproval: true,
-          error: "Your barangay personnel account is still awaiting approval.",
+          error:
+            "Your barangay personnel account is still awaiting approval.",
         }, 403);
       }
 
-      if (application?.status === "rejected" || profile.account_status === "rejected") {
+      if (
+        application?.status === "rejected" ||
+        profile.account_status === "rejected"
+      ) {
         return reply({
           error:
             "Your barangay personnel application was not approved. Please contact the barangay.",
@@ -505,17 +597,25 @@ if (action === "register" || action === "login") {
       }
 
       return reply({
-        error: "Your account is not active. Please contact the barangay.",
+        error:
+          "Your account is not active. Please contact the barangay.",
       }, 403);
     }
 
-    return reply({ ...data, profile });
-  } catch (error) {
-    console.error("Username authentication error:", error);
     return reply({
-      error: error instanceof Error
-        ? error.message
-        : "The request could not be completed. Please try again.",
+      ...data,
+      profile,
+    });
+
+  } catch (error) {
+
+    console.error("Username authentication error:", error);
+
+    return reply({
+      error:
+        error instanceof Error
+          ? error.message
+          : "The request could not be completed. Please try again.",
     }, 500);
   }
 });
