@@ -299,15 +299,25 @@ Deno.serve(async (req: Request) => {
 
 
 
-      // Update applicant profile
+      
+      // =====================================
+      // UPDATE APPLICANT PROFILE
+      // =====================================
 
-      const { error: profileUpdateError } = await admin
-        .from("profiles")
-        .update(profileChanges)
-        .eq("id", application.user_id)
-        .eq("barangay_id", actor.barangay_id);
+      const { data: updatedProfile, error: profileUpdateError } =
+        await admin
+          .from("profiles")
+          .update(profileChanges)
+          .eq("id", application.user_id)
+          .select("id, role, account_status, barangay_id")
+          .maybeSingle();
 
       if (profileUpdateError) throw profileUpdateError;
+
+      if (!updatedProfile) {
+        throw new Error("Applicant profile could not be updated.");
+      }
+
 
       // Update application record
 
