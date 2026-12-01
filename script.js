@@ -517,6 +517,10 @@ async function login(event) {
 
     saveSupabaseSession(result.session);
 
+    console.log('LOGIN MODE: SUPABASE');
+    console.log('ACCESS TOKEN EXISTS:', Boolean(accessToken));
+    console.log('SESSION SAVED:', Boolean(localStorage.getItem(SESSION_KEY)));
+
     current = {
       id: result.user.id,
       name: result.profile.full_name,
