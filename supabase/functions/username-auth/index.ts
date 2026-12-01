@@ -253,6 +253,7 @@ Deno.serve(async (req: Request) => {
       
       
       
+      
       // =====================================
       // VERIFY APPLICANT
       // =====================================
@@ -260,7 +261,7 @@ Deno.serve(async (req: Request) => {
       const { data: applicantProfile, error: applicantError } =
         await admin
           .from("profiles")
-          .select("id, role, account_status")
+          .select("id, role, account_status, barangay_id")
           .eq("id", application.user_id)
           .maybeSingle();
 
@@ -277,12 +278,8 @@ Deno.serve(async (req: Request) => {
         }, 409);
       }
 
-
-
-
-      
       // =====================================
-      // DETERMINE APPROVED ROLE
+      // DETERMINE PROFILE CHANGES
       // =====================================
 
       const profileChanges =
@@ -295,65 +292,76 @@ Deno.serve(async (req: Request) => {
             }
           : {
               role: "resident",
-              account_status: "active",
+              account_status: "rejected",
               updated_at: new Date().toISOString(),
             };
 
-
-
-      
       // =====================================
       // UPDATE APPLICANT PROFILE
       // =====================================
 
-      const { error: profileUpdateError } = await admin
-        .from("profiles")
-        .update(profileChanges)
-        .eq("id", application.user_id);
+      const { data: updatedProfile, error: profileUpdateError } =
+        await admin
+          .from("profiles")
+          .update(profileChanges)
+          .eq("id", application.user_id)
+          .select("id")
+          .maybeSingle();
 
       if (profileUpdateError) throw profileUpdateError;
 
       if (!updatedProfile) {
-        throw new Error("Applicant profile could not be updated.");
+        throw new Error(
+          "Applicant profile could not be updated. Please check the profile record."
+        );
       }
 
+      // =====================================
+      // UPDATE APPLICATION RECORD
+      // =====================================
 
-      // Update application record
+      const { data: updatedApplication, error: applicationUpdateError } =
+        await admin
+          .from("account_applications")
+          .update({
+            status: decision,
+            review_note:
+              typeof reviewNote === "string"
+                ? reviewNote.trim()
+                : null,
+            reviewed_by: actor.id,
+            reviewed_at: new Date().toISOString(),
+          })
+          .eq("id", application.id)
+          .eq("status", "pending")
+          .select("id")
+          .maybeSingle();
 
-      const { error: applicationUpdateError } = await admin
-        .from("account_applications")
-        .update({
-          status: decision,
-          review_note:
-            typeof reviewNote === "string"
-              ? reviewNote.trim()
-              : null,
-          reviewed_by: actor.id,
-          reviewed_at: new Date().toISOString(),
-        })
-        .eq("id", application.id)
-        .eq("status", "pending");
+      if (applicationUpdateError || !updatedApplication) {
 
-      if (applicationUpdateError) {
+        // Restore the original applicant profile
 
-        // Roll back profile update if necessary
+        const { error: rollbackError } = await admin
+          .from("profiles")
+          .update({
+            role: applicantProfile.role,
+            account_status: applicantProfile.account_status,
+            barangay_id: applicantProfile.barangay_id,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", application.user_id);
 
-        
-        
-      await admin
-        .from("profiles")
-        .update({
-          role: applicantProfile.role,
-          account_status: applicantProfile.account_status,
-          barangay_id: applicantProfile.barangay_id,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", application.user_id);
+        if (rollbackError) {
+          console.error("Profile rollback failed:", rollbackError);
+        }
 
+        if (applicationUpdateError) throw applicationUpdateError;
 
-
-        throw applicationUpdateError;
+        throw new Error(
+          "Application status could not be updated. The profile update was rolled back."
+        );
       }
+
 
       return reply({
         success: true,
