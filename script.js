@@ -543,7 +543,7 @@ async function login(event) {
       id: result.user.id,
       name: result.profile.full_name,
       username: result.profile.username,
-      role: result.profile.role
+      role: accountRole
     };
 
     isDemoSession = false;
