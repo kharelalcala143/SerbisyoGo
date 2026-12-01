@@ -26,12 +26,18 @@ Deno.serve(async (req: Request) => {
 
   try {
     const {
-      action,
-      username: rawUsername,
-      password,
-      fullName,
-      requestedRole,
-    } = await req.json();
+  action,
+  username: rawUsername,
+  password,
+  fullName,
+  requestedRole,
+  barangayId: rawBarangayId,
+} = await req.json();
+
+const barangayId =
+  typeof rawBarangayId === "string"
+    ? rawBarangayId.trim()
+    : "";
 
     const username =
       typeof rawUsername === "string"
