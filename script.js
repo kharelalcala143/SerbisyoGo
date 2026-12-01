@@ -512,7 +512,18 @@ async function login(event) {
       );
     }
 
-    if (result.profile?.role !== selectedRole) {
+    // Convert database roles into frontend roles
+    const roleMap = {
+      resident: 'resident',
+      staff: 'staff_secretary',
+      official: 'official_captain',
+      staff_secretary: 'staff_secretary',
+      official_captain: 'official_captain'
+    };
+    
+    const accountRole = roleMap[result.profile?.role];
+    
+    if (!accountRole || accountRole !== selectedRole) {
       throw new Error(
         'The selected role does not match your approved account role.'
       );
