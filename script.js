@@ -658,11 +658,28 @@ function renderNav() {
     .join('');
 }
 
-function go(nextPage) {
+
+async function go(nextPage) {
   page = nextPage;
   renderNav();
-  render();
+
+  // Refresh records whenever the user opens a data page
+  if (
+    !isDemoSession &&
+    accessToken &&
+    ['dashboard', 'requests', 'myrequests', 'reports'].includes(page)
+  ) {
+    try {
+      await loadSupabaseRequests();
+    } catch (error) {
+      console.error('Unable to refresh requests:', error);
+      toast('Unable to refresh service requests.');
+    }
+  }
+
+  await render();
 }
+
 
 async function render() {
   if (!current) return;
