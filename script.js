@@ -737,21 +737,21 @@ function isAdmin() {
 // Each item is [page id, icon, label]
 const NAV_ITEMS = {
   resident: [
-    ['dashboard', 'â–¦', 'Dashboard'],
-    ['new', 'ï¼‹', 'Submit a Request'],
-    ['myrequests', 'â–¤', 'My Requests'],
+    ['dashboard', '▦', 'Dashboard'],
+    ['new', '+', 'Submit a Request'],
+    ['myrequests', '▤', 'My Requests'],
   ],
   official_captain: [
-    ['dashboard', 'â–¦', 'Dashboard'],
-    ['requests', 'â–¤', 'All Requests'],
-    ['reports', 'â–¥', 'Request Summary'],
-    ['applications', 'âœ“', 'Account Applications'],
+    ['dashboard', '▦', 'Dashboard'],
+    ['requests', '▤', 'All Requests'],
+    ['reports', '▥', 'Request Summary'],
+    ['applications', '✓', 'Account Applications'],
   ],
   staff_secretary: [
-    ['dashboard', 'â–¦', 'Dashboard'],
-    ['new', 'ï¼‹', 'Record Request'],
-    ['requests', 'â–¤', 'Manage Requests'],
-    ['history', 'â—·', 'Request History'],
+    ['dashboard', '▦', 'Dashboard'],
+    ['new', '+', 'Record Request'],
+    ['requests', '▤', 'Manage Requests'],
+    ['history', '◷', 'Request History'],
   ],
 };
 
@@ -841,7 +841,7 @@ async function accountApplicationsPage() {
   const pendingCount = applications.filter(app => app.status === 'pending').length;
   const rows = applications.length ? applications.map(app => {
     const roleLabel = app.requested_role === 'staff' ? 'Barangay Staff / Secretary' : 'Barangay Official / Captain';
-    const date = app.created_at ? new Date(app.created_at).toLocaleString() : 'â€”';
+    const date = app.created_at ? new Date(app.created_at).toLocaleString() : '—';
     const actions = app.status === 'pending'
       ? `<div class="application-actions">
            <button class="btn btn-primary btn-small" onclick="reviewAccountApplication('${esc(app.id)}', 'approved')">Approve</button>
@@ -852,8 +852,8 @@ async function accountApplicationsPage() {
     return `<tr>
       <td><b>${esc(app.full_name || 'Applicant')}</b><br><small>@${esc(app.username || '')}</small></td>
       <td>${esc(roleLabel)}</td>
-      <td>${esc(app.barangay_id || 'â€”')}</td>
-      <td>${esc(app.applicant_note || 'â€”')}</td>
+      <td>${esc(app.barangay_id || '—')}</td>
+      <td>${esc(app.applicant_note || '—')}</td>
       <td>${esc(date)}</td>
       <td>${applicationStatusTag(app.status)}</td>
       <td>${actions}</td>
@@ -863,17 +863,17 @@ async function accountApplicationsPage() {
   return `
     ${pageHead('Account Applications', 'Review and approve registrations from barangay personnel.')}
     <section class="grid stats">
-      ${statCard('Total applications', applications.length, 'â–¤', 'All submitted applications')}
-      ${statCard('Pending', pendingCount, 'â—·', 'Awaiting your review')}
-      ${statCard('Approved', applications.filter(app => app.status === 'approved').length, 'âœ“', 'Approved accounts')}
-      ${statCard('Rejected', applications.filter(app => app.status === 'rejected').length, 'Ã—', 'Rejected applications')}
+      ${statCard('Total applications', applications.length, '▤', 'All submitted applications')}
+      ${statCard('Pending', pendingCount, '◷', 'Awaiting your review')}
+      ${statCard('Approved', applications.filter(app => app.status === 'approved').length, '✓', 'Approved accounts')}
+      ${statCard('Rejected', applications.filter(app => app.status === 'rejected').length, '×', 'Rejected applications')}
     </section>
     <div class="panel">
       <div class="panel-head">
         <h3>Submitted applications</h3>
         <button class="btn btn-light" onclick="go('applications')">Refresh</button>
       </div>
-      ${applications.length ? `<div class="table-wrap"><table>
+      ${applications.length ? `<div class="table-wrap"><table class="application-table">
         <thead><tr><th>Applicant</th><th>Requested account</th><th>Barangay ID / Name</th><th>Applicant note</th><th>Date applied</th><th>Status</th><th>Action</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>` : `<div class="empty"><b>No account applications found</b><p>New barangay personnel registrations will appear here.</p></div>`}
@@ -992,7 +992,7 @@ function tableHTML(list) {
   if (!list.length) {
     return `
       <div class="empty">
-        <div>â–¤</div>
+        <div>▤</div>
         <b>No service requests found</b>
         <p>Submitted requests will appear here.</p>
       </div>`;
@@ -1046,29 +1046,29 @@ function dashboard() {
     : 'Submit a service request and conveniently monitor its progress.';
   const headerButton =
     current.role === 'resident'
-      ? `<button class="btn btn-primary" onclick="go('new')">ï¼‹ Submit request</button>`
+      ? `<button class="btn btn-primary" onclick="go('new')">+ Submit request</button>`
       : '';
 
   const summaryAction =
     current.role === 'official_captain'
-      ? quickAction('reports', 'â–¥', 'View service summary') +
-        quickAction('applications', 'âœ“', 'Review account applications')
+      ? quickAction('reports', '▥', 'View service summary') +
+        quickAction('applications', '✓', 'Review account applications')
       : '';
   const actions = admin
-    ? quickAction('requests', 'â–¤', 'Review and manage requests') +
-      quickAction('history', 'â—·', 'View request history') +
+    ? quickAction('requests', '▤', 'Review and manage requests') +
+      quickAction('history', '◷', 'View request history') +
       summaryAction
-    : quickAction('new', 'ï¼‹', 'Submit a new service request') +
-      quickAction('myrequests', 'â—·', 'Track your submitted requests');
+    : quickAction('new', '+', 'Submit a new service request') +
+      quickAction('myrequests', '◷', 'Track your submitted requests');
 
   return `
     ${pageHead(title, description, headerButton)}
 
     <section class="grid stats">
-      ${statCard('Total requests', stats.length, 'â–¤', 'Recorded service requests')}
-      ${statCard('Pending', countStatus(stats, 'Pending'), 'â—·', 'Awaiting action')}
-      ${statCard('Processing', countStatus(stats, 'Processing'), 'â†»', 'Currently being handled')}
-      ${statCard('Completed', countStatus(stats, 'Completed'), 'âœ“', 'Successfully completed')}
+      ${statCard('Total requests', stats.length, '▤', 'Recorded service requests')}
+      ${statCard('Pending', countStatus(stats, 'Pending'), '◷', 'Awaiting action')}
+      ${statCard('Processing', countStatus(stats, 'Processing'), '↻', 'Currently being handled')}
+      ${statCard('Completed', countStatus(stats, 'Completed'), '✓', 'Successfully completed')}
     </section>
 
     <section class="grid content-grid">
@@ -1086,12 +1086,12 @@ function dashboard() {
         </div>
         <div class="quick-actions">${actions}</div>
         <div class="notice notice-status">
-          Request statuses: <b>Pending</b> â†’ <b>Processing</b> â†’ <b>Completed</b>.
+          Request statuses: <b>Pending</b> → <b>Processing</b> → <b>Completed</b>.
         </div>
       </div>
     </section>
 
-    <div class="footer">SerbisyoGo Â· Barangay Service Request System Â· Frontend prototype</div>`;
+    <div class="footer">SerbisyoGo · Barangay Service Request System · Frontend prototype</div>`;
 }
 
 // ---------- Page: New request ----------
@@ -1349,7 +1349,7 @@ function showDetails(id) {
       <div class="modal">
         <div class="modal-head">
           <h2>Request details</h2>
-          <button class="close" onclick="closeModal()">Ã—</button>
+          <button class="close" onclick="closeModal()">×</button>
         </div>
         <div class="detail-grid">
           ${detailItem('Request ID', r.id)}
@@ -1425,10 +1425,10 @@ function reports() {
     ${pageHead('Service Request Summary', 'A summary of barangay service requests and their current statuses.')}
 
     <section class="grid stats">
-      ${statCard('Total requests', total, 'â–¤', 'All recorded requests')}
-      ${statCard('Pending', countStatus(list, 'Pending'), 'â—·', 'Awaiting action')}
-      ${statCard('Processing', countStatus(list, 'Processing'), 'â†»', 'In progress')}
-      ${statCard('Completed', countStatus(list, 'Completed'), 'âœ“', 'Finished requests')}
+      ${statCard('Total requests', total, '▤', 'All recorded requests')}
+      ${statCard('Pending', countStatus(list, 'Pending'), '◷', 'Awaiting action')}
+      ${statCard('Processing', countStatus(list, 'Processing'), '↻', 'In progress')}
+      ${statCard('Completed', countStatus(list, 'Completed'), '✓', 'Finished requests')}
     </section>
 
     <div class="panel">
