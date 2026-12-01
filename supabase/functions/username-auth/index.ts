@@ -270,6 +270,108 @@ if (action === "register" || action === "login") {
       return reply({ error: "New passwords must be at least 8 characters." }, 400);
     }
 
+    
+    // =====================================
+    // LIST ACCOUNT APPLICATIONS
+    // =====================================
+    if (action === "listApplications") {
+      // Verify the logged-in user.
+      const authHeader = req.headers.get("Authorization");
+      const token = authHeader?.replace(/^Bearer\s+/i, "");
+
+      if (!token) {
+        return reply({ error: "Authentication required." }, 401);
+      }
+
+      const {
+        data: authData,
+        error: authError,
+      } = await admin.auth.getUser(token);
+
+      if (authError || !authData.user) {
+        return reply({ error: "Invalid or expired session." }, 401);
+      }
+
+      // Only active Official / Captain accounts may view applications.
+      const { data: official, error: officialError } = await admin
+        .from("profiles")
+        .select("role, account_status")
+        .eq("id", authData.user.id)
+        .single();
+
+      if (
+        officialError ||
+        official?.role !== "official" ||
+        official?.account_status !== "active"
+      ) {
+        return reply({
+          error: "Only an active Barangay Official / Captain can view applications.",
+        }, 403);
+      }
+
+      // Retrieve all submitted applications.
+      const { data: applications, error: applicationsError } =
+        await admin
+          .from("account_applications")
+          .select(`
+            id,
+            user_id,
+            requested_role,
+            barangay_id,
+            applicant_note,
+            status,
+            created_at
+          `)
+          .order("created_at", { ascending: false });
+
+      if (applicationsError) throw applicationsError;
+
+      // Retrieve the corresponding applicant profiles.
+      const userIds = [
+        ...new Set((applications || []).map(app => app.user_id))
+      ];
+
+      let profiles: any[] = [];
+
+      if (userIds.length > 0) {
+        const { data: profileData, error: profilesError } =
+          await admin
+            .from("profiles")
+            .select("id, full_name, username")
+            .in("id", userIds);
+
+        if (profilesError) throw profilesError;
+
+        profiles = profileData || [];
+      }
+
+      // Combine application records with applicant information.
+      const profileMap = new Map(
+        profiles.map(profile => [profile.id, profile])
+      );
+
+      const formattedApplications = (applications || []).map(app => {
+        const applicant = profileMap.get(app.user_id);
+
+        return {
+          id: app.id,
+          user_id: app.user_id,
+          full_name: applicant?.full_name || "Unknown Applicant",
+          username: applicant?.username || "",
+          requested_role: app.requested_role,
+          barangay_id: app.barangay_id,
+          applicant_note: app.applicant_note,
+          status: app.status,
+          created_at: app.created_at
+        };
+      });
+
+      return reply({
+        applications: formattedApplications
+      });
+    }
+
+
     const email = `${username}@login.serbisyo.app`;
 
     if (action === "register") {
