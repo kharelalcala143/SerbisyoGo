@@ -217,19 +217,19 @@ function displayStatus(status) {
 
 
 
+
 async function loadSupabaseRequests() {
   try {
     console.log("========== REQUEST LOADING START ==========");
 
-    // STEP 1: Get service requests
+    // STEP 1: Retrieve all requests permitted by Supabase RLS
     const rows = await supabaseRequest(
-      'service_requests?select=id,resident_id,service_name,subject,description,status,created_at,updated_at&order=created_at.desc'
+      'service_requests?select=id,resident_id,barangay_id,service_name,subject,description,status,created_at,updated_at&order=created_at.desc'
     );
 
-    console.log("STEP 1 - Raw requests from Supabase:", rows);
-    console.log("STEP 1 - Number of requests:", rows?.length);
-
     const requests = rows || [];
+
+    console.log("TOTAL SUPABASE REQUESTS:", requests.length);
 
     // STEP 2: Collect resident IDs
     const residentIds = [
@@ -240,10 +240,8 @@ async function loadSupabaseRequests() {
       )
     ];
 
-    console.log("STEP 2 - Resident IDs:", residentIds);
-
-    // STEP 3: Retrieve profiles
-    let profileMap = new Map();
+    // STEP 3: Retrieve resident profiles
+    const profileMap = new Map();
 
     if (residentIds.length > 0) {
       const idList = residentIds.join(',');
@@ -252,17 +250,12 @@ async function loadSupabaseRequests() {
         `profiles?select=id,full_name,username&id=in.(${idList})`
       );
 
-      console.log("STEP 3 - Retrieved profiles:", profiles);
-
-      profileMap = new Map(
-        (profiles || []).map(profile => [
-          profile.id,
-          profile
-        ])
-      );
+      (profiles || []).forEach(profile => {
+        profileMap.set(profile.id, profile);
+      });
     }
 
-    // STEP 4: Map requests and profiles
+    // STEP 4: Map requests
     data.requests = requests.map(row => {
       const profile = profileMap.get(row.resident_id);
 
@@ -274,6 +267,8 @@ async function loadSupabaseRequests() {
         resident: profile?.full_name || 'Resident',
         username: profile?.username || '',
 
+        barangayId: row.barangay_id || '',
+
         type: row.service_name || row.subject || 'Unspecified service',
 
         date: (row.created_at || '').slice(0, 10),
@@ -282,6 +277,8 @@ async function loadSupabaseRequests() {
         subject: row.subject || '',
 
         dbStatus: row.status || 'submitted',
+
+        // Convert database status into dashboard labels
         status: displayStatus(row.status),
 
         updated: (
@@ -292,8 +289,14 @@ async function loadSupabaseRequests() {
       };
     });
 
-    console.log("STEP 4 - Final mapped requests:", data.requests);
-    console.log("TOTAL REQUESTS DISPLAY DATA:", data.requests.length);
+    // STEP 5: Sort newest requests first
+    data.requests.sort((a, b) =>
+      new Date(b.created).getTime() -
+      new Date(a.created).getTime()
+    );
+
+    console.log("FINAL REQUESTS:", data.requests);
+    console.log("TOTAL REQUESTS:", data.requests.length);
 
     console.log("========== REQUEST LOADING END ==========");
 
@@ -302,6 +305,7 @@ async function loadSupabaseRequests() {
     throw error;
   }
 }
+
 
 
 
@@ -1150,6 +1154,7 @@ function newRequest() {
 }
 
 
+
 async function submitRequest(event) {
   event.preventDefault();
 
@@ -1157,6 +1162,14 @@ async function submitRequest(event) {
   const requestType = $('reqType').value;
   const requestDate = $('reqDate').value;
   const description = $('reqDesc').value.trim();
+
+  if (!requestType || !requestDate || !description) {
+    return toast('Please complete all required fields.');
+  }
+
+  // =====================================
+  // DEMO MODE
+  // =====================================
 
   if (isDemoSession) {
     const lastNumber = Math.max(
@@ -1185,16 +1198,28 @@ async function submitRequest(event) {
 
     save();
     toast('Demo request saved locally. Reference: ' + id);
-    return go(current.role === 'resident' ? 'myrequests' : 'requests');
+
+    return go(
+      current.role === 'resident' ? 'myrequests' : 'requests'
+    );
   }
+
+  // =====================================
+  // SUPABASE MODE
+  // =====================================
 
   try {
     let residentId = current.id;
 
-    // Staff and officials recording requests for residents
-    if (['staff_secretary', 'official_captain'].includes(current.role)) {
+    // =====================================
+    // GET RESIDENT PROFILE
+    // =====================================
+
+    if (
+      ['staff_secretary', 'official_captain'].includes(current.role)
+    ) {
       const matches = await supabaseRequest(
-        `profiles?full_name=ilike.${encodeURIComponent(residentName)}&select=id,full_name&limit=2`
+        `profiles?full_name=ilike.${encodeURIComponent(residentName)}&select=id,full_name,barangay_id&limit=2`
       );
 
       if (!matches?.length) {
@@ -1208,27 +1233,58 @@ async function submitRequest(event) {
       residentId = matches[0].id;
     }
 
-    const result = await supabaseRequest('service_requests', {
+    // =====================================
+    // GET RESIDENT BARANGAY ID
+    // =====================================
+
+    const residentProfiles = await supabaseRequest(
+      `profiles?id=eq.${encodeURIComponent(residentId)}&select=id,barangay_id&limit=1`
+    );
+
+    if (!residentProfiles?.length) {
+      return toast('Resident profile could not be found.');
+    }
+
+    const residentBarangayId = residentProfiles[0].barangay_id;
+
+    if (!residentBarangayId) {
+      return toast('Resident has no assigned barangay. Please update the resident profile.');
+    }
+
+    // =====================================
+    // SAVE SERVICE REQUEST
+    // =====================================
+
+    await supabaseRequest('service_requests', {
       method: 'POST',
       body: JSON.stringify({
         resident_id: residentId,
+        barangay_id: residentBarangayId,
         service_name: requestType,
         subject: requestType,
-        description,
+        description: description,
         status: 'submitted'
       })
     });
+
+    // =====================================
+    // REFRESH REQUEST LIST
+    // =====================================
 
     await loadSupabaseRequests();
 
     toast('Request saved successfully to Supabase.');
 
-    go(current.role === 'resident' ? 'myrequests' : 'requests');
+    go(
+      current.role === 'resident' ? 'myrequests' : 'requests'
+    );
 
   } catch (error) {
+    console.error('Submit request error:', error);
     toast(error.message || 'Unable to save request.');
   }
 }
+
 
 
 // ---------- Page: Request list ----------
