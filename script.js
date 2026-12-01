@@ -476,6 +476,9 @@ async function login(event) {
       return toast('The selected role does not match the demo account.');
     }
 
+    if (demoUser) {
+    console.log('LOGIN MODE: DEMO ACCOUNT');
+
     isDemoSession = true;
     accessToken = null;
 
