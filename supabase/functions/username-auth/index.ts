@@ -252,6 +252,7 @@ Deno.serve(async (req: Request) => {
 
       
       
+      
       // =====================================
       // VERIFY APPLICANT
       // =====================================
@@ -259,7 +260,7 @@ Deno.serve(async (req: Request) => {
       const { data: applicantProfile, error: applicantError } =
         await admin
           .from("profiles")
-          .select("id, role, account_status, barangay_id")
+          .select("id, role, account_status")
           .eq("id", application.user_id)
           .maybeSingle();
 
@@ -268,13 +269,14 @@ Deno.serve(async (req: Request) => {
       if (
         !applicantProfile ||
         applicantProfile.role !== "resident" ||
-        applicantProfile.account_status !== "active"
+        !["active", "pending"].includes(applicantProfile.account_status)
       ) {
         return reply({
           error:
             "Applicant profile is missing or is no longer awaiting approval.",
         }, 409);
       }
+
 
 
 
@@ -304,13 +306,10 @@ Deno.serve(async (req: Request) => {
       // UPDATE APPLICANT PROFILE
       // =====================================
 
-      const { data: updatedProfile, error: profileUpdateError } =
-        await admin
-          .from("profiles")
-          .update(profileChanges)
-          .eq("id", application.user_id)
-          .select("id, role, account_status, barangay_id")
-          .maybeSingle();
+      const { error: profileUpdateError } = await admin
+        .from("profiles")
+        .update(profileChanges)
+        .eq("id", application.user_id);
 
       if (profileUpdateError) throw profileUpdateError;
 
