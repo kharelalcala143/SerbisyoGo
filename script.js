@@ -568,15 +568,39 @@ function registrationRoleChanged() {
       : 'Barangay personnel registrations require verification and approval before access is granted.';
 }
 
+
 async function register(event) {
   event.preventDefault();
+
   const name = $('regName').value.trim();
   const username = $('regUser').value.trim().toLowerCase();
   const password = $('regPass').value;
   const requestedRole = $('regRole').value;
 
-  if (password !== $('regConfirm').value) return toast('Passwords do not match.');
-  if (password.length < 8) return toast('Password must be at least 8 characters.');
+  // Get Barangay ID / Name
+  const barangayId = $('regBarangay').value.trim();
+
+  // Validate registration
+  if (!name) {
+    return toast('Please enter your full name.');
+  }
+
+  if (!username) {
+    return toast('Please enter a username.');
+  }
+
+  if (password !== $('regConfirm').value) {
+    return toast('Passwords do not match.');
+  }
+
+  if (password.length < 8) {
+    return toast('Password must be at least 8 characters.');
+  }
+
+  // Barangay personnel must provide their Barangay ID / Name
+  if (requestedRole !== 'resident' && !barangayId) {
+    return toast('Please enter your Barangay ID or name.');
+  }
 
   try {
     const result = await callUsernameAuth({
@@ -585,29 +609,54 @@ async function register(event) {
       username,
       password,
       requestedRole,
-      barangay_id: $('regBarangay')?.value.trim() || ''
+
+      // IMPORTANT: Use barangayId, NOT barangay_id
+      barangayId: barangayId
     });
 
+    // Personnel registration requires approval
     if (result.pendingApproval) {
       $('registerForm').reset();
       registrationRoleChanged();
       setAuthMode('login');
-      return toast(result.message || 'Registration submitted for barangay verification.');
+
+      return toast(
+        result.message ||
+        'Registration submitted for barangay verification.'
+      );
     }
 
+    // Resident registration
     if (!result.session?.access_token || !result.user) {
-      throw new Error('Account created. Please log in using your username and password.');
+      throw new Error(
+        result.error ||
+        'Account created. Please log in using your username and password.'
+      );
     }
+
     saveSupabaseSession(result.session);
-    current = { id: result.user.id, name, username, role: 'resident', barangay_id: result.profile?.barangay_id || null };
+
+    current = {
+      id: result.user.id,
+      name,
+      username,
+      role: 'resident',
+      barangay_id: result.profile?.barangay_id || null
+    };
+
     isDemoSession = false;
+
     await loadSupabaseRequests();
     showApplication();
+
     toast('Resident account created successfully.');
+
   } catch (error) {
+    console.error('REGISTRATION ERROR:', error);
     toast(error.message || 'Registration failed.');
   }
 }
+
 function toggleDemo() {
   const box = $('demoOptions');
   const opening = box.classList.contains('hidden');
