@@ -44,15 +44,22 @@ Deno.serve(async (req: Request) => {
       }, 400);
     }
 
-    if (
-      typeof password !== "string" ||
-      password.length < 8 ||
-      password.length > 72
-    ) {
-      return reply({
-        error: "Password must be between 8 and 72 characters.",
-      }, 400);
-    }
+    
+if (
+  typeof password !== "string" ||
+  password.length === 0 ||
+  password.length > 72
+) {
+  return reply({
+    error: "Please enter a valid password.",
+  }, 400);
+}
+
+if (action === "register" && password.length < 8) {
+  return reply({
+    error: "New passwords must be at least 8 characters.",
+  }, 400);
+}
 
     // Read the actual custom secrets configured in Supabase.
     const url = Deno.env.get("SUPABASE_URL");
