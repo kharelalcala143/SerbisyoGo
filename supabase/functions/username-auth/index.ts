@@ -504,6 +504,20 @@ Deno.serve(async (req: Request) => {
       // RESIDENT REGISTRATION
       // =====================================
 
+      const { error: residentProfileError } = await admin
+        .from("profiles")
+        .update({
+          full_name: fullName.trim(),
+          username,
+          barangay_id: BARANGAY_ID,
+          role: "resident",
+          account_status: "active",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", userId);
+      
+      if (residentProfileError) throw residentProfileError;
+
       const client = createClient(url, publishableKey, {
         auth: { persistSession: false },
       });
