@@ -29,17 +29,46 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const {
-      action,
-      username: rawUsername,
-      password,
-      fullName,
-      requestedRole,
-      barangayId: rawBarangayId,
-      applicationId,
-      decision,
-      reviewNote,
-    } = await req.json();
+    
+const {
+  action,
+  username: rawUsername,
+  password,
+  fullName,
+  requestedRole,
+} = await req.json();
+
+const username =
+  typeof rawUsername === "string"
+    ? rawUsername.trim().toLowerCase()
+    : "";
+
+// Validate username and password only for registration and login.
+// Other actions, such as listApplications, do not need them.
+if (action === "register" || action === "login") {
+  if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(username)) {
+    return reply({
+      error: "Username must be 3–30 characters and use letters, numbers, dots, underscores or hyphens.",
+    }, 400);
+  }
+
+  if (
+    typeof password !== "string" ||
+    password.length === 0 ||
+    password.length > 72
+  ) {
+    return reply({
+      error: "Please enter a valid password.",
+    }, 400);
+  }
+
+  if (action === "register" && password.length < 8) {
+    return reply({
+      error: "New passwords must be at least 8 characters.",
+    }, 400);
+  }
+}
+
 
     const barangayId =
       typeof rawBarangayId === "string" ? rawBarangayId.trim() : "";
