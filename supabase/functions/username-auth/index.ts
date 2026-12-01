@@ -80,15 +80,6 @@ const admin = createClient(url, serviceKey, {
   auth: { persistSession: false }
 });
 
-
-    // Privileged server-side client: bypasses RLS.
-    const admin = createClient(url, secretKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
-    });
-
     const email = `${username}@login.serbisyo.app`;
 
     // =====================================
