@@ -62,13 +62,13 @@ if (action === "register" && password.length < 8) {
 }
 
     // Read the actual custom secrets configured in Supabase.
-    const url = Deno.env.get("SUPABASE_URL");
-    const secretKey = Deno.env.get("APP_SECRET_KEY");
-    const publishableKey = Deno.env.get("APP_PUBLISHABLE_KEY");
+    const url = Deno.env.get("SUPABASE_URL")!;
+const serviceKey = Deno.env.get("APP_SECRET_KEY")!;
+const anonKey = Deno.env.get("APP_PUBLISHABLE_KEY")!;
 
-    if (!url || !secretKey || !publishableKey) {
-      throw new Error("Required Supabase environment variables are missing.");
-    }
+if (!url || !serviceKey || !anonKey) {
+  throw new Error("Missing Supabase environment variables.");
+}
 
     // Privileged server-side client: bypasses RLS.
     const admin = createClient(url, secretKey, {
