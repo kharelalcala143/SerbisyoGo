@@ -193,6 +193,7 @@ function frontendRole(role) {
 
 const DB_STATUS_LABELS = {
   submitted: 'Pending',
+  pending: 'Pending',
   under_review: 'Under review',
   processing: 'Processing',
   ready_for_pickup: 'Ready for pickup',
