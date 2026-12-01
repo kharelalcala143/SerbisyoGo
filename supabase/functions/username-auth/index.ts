@@ -251,6 +251,7 @@ Deno.serve(async (req: Request) => {
       }
 
       
+      
       // =====================================
       // VERIFY APPLICANT
       // =====================================
@@ -260,7 +261,6 @@ Deno.serve(async (req: Request) => {
           .from("profiles")
           .select("id, role, account_status, barangay_id")
           .eq("id", application.user_id)
-          .eq("barangay_id", actor.barangay_id)
           .maybeSingle();
 
       if (applicantError) throw applicantError;
@@ -277,14 +277,18 @@ Deno.serve(async (req: Request) => {
       }
 
 
-      // Determine approved role
 
       
+      // =====================================
+      // DETERMINE APPROVED ROLE
+      // =====================================
+
       const profileChanges =
         decision === "approved"
           ? {
               role: application.requested_role,
               account_status: "active",
+              barangay_id: application.barangay_id,
               updated_at: new Date().toISOString(),
             }
           : {
@@ -292,6 +296,7 @@ Deno.serve(async (req: Request) => {
               account_status: "active",
               updated_at: new Date().toISOString(),
             };
+
 
 
       // Update applicant profile
@@ -325,14 +330,17 @@ Deno.serve(async (req: Request) => {
         // Roll back profile update if necessary
 
         
-        await admin
-          .from("profiles")
-          .update({
-            role: applicantProfile.role,
-            account_status: applicantProfile.account_status,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", application.user_id);
+        
+      await admin
+        .from("profiles")
+        .update({
+          role: applicantProfile.role,
+          account_status: applicantProfile.account_status,
+          barangay_id: applicantProfile.barangay_id,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", application.user_id);
+
 
 
         throw applicationUpdateError;
