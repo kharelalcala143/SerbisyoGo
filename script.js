@@ -11,10 +11,10 @@ const ROLE_LABELS = {
 
 const initial = {
   users: [
-    { username: 'resident', password: '1234', name: 'Juan Dela Cruz', role: 'resident' },
-    { username: 'staff', password: '1234', name: 'Maria Santos', role: 'staff_secretary' },
-    { username: 'official', password: '1234', name: 'Barangay Official / Captain', role: 'official_captain' },
-    { username: 'captain', password: '1234', name: 'Barangay Official / Captain', role: 'official_captain' },
+    { username: 'demo_resident', password: '1234', name: 'Juan Dela Cruz', role: 'resident' },
+    { username: 'demo_staff', password: '1234', name: 'Maria Santos', role: 'staff_secretary' },
+    { username: 'demo_official', password: '1234', name: 'Barangay Official / Captain', role: 'official_captain' },
+    { username: 'demo_captain', password: '1234', name: 'Barangay Official / Captain', role: 'official_captain' },
   ],
   requests: [
     {
