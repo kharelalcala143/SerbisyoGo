@@ -1,6 +1,7 @@
 const SUPABASE_URL = 'https://gvscesulzerskdgqnpem.supabase.co';
 
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_YaDcoN7WroEvHQJ0h3sSVw__6HyFW7K';
+const KEY = 'serbisyoGoDemoData';
 
 const ROLE_LABELS = {
   resident: 'RESIDENT',
@@ -73,8 +74,6 @@ let authMode = 'login';
 
 
 // ---------- Supabase connection ----------
-const SUPABASE_URL = 'https://gvscesulzerskdgqnpem.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_YaDcoN7WroEvHQJ0h3sSVw__6HyFW7K';
 const AUTH_FUNCTION_URL = `${SUPABASE_URL}/functions/v1/username-auth`;
 const SESSION_KEY = 'serbisyoGoSupabaseSession';
 let accessToken = null;
@@ -160,6 +159,36 @@ async function supabaseRequest(tablePath, options = {}) {
   return result;
 }
 
+
+function frontendRole(role) {
+  if (role === 'staff') return 'staff_secretary';
+  if (role === 'official') return 'official_captain';
+  return role;
+}
+
+const DB_STATUS_LABELS = {
+  submitted: 'Pending',
+  under_review: 'Under review',
+  processing: 'Processing',
+  ready_for_pickup: 'Ready for pickup',
+  completed: 'Completed',
+  rejected: 'Rejected',
+  cancelled: 'Cancelled',
+};
+
+const FRONTEND_STATUS_VALUES = {
+  Pending: 'submitted',
+  'Under review': 'under_review',
+  Processing: 'processing',
+  'Ready for pickup': 'ready_for_pickup',
+  Completed: 'completed',
+  Rejected: 'rejected',
+  Cancelled: 'cancelled',
+};
+
+function displayStatus(status) {
+  return DB_STATUS_LABELS[status] || status || 'Pending';
+}
 
 
 async function loadSupabaseRequests() {
@@ -441,6 +470,10 @@ async function login(event) {
 function registrationRoleChanged() {
   const role = $('regRole')?.value;
   const note = $('regRoleNote');
+  const barangayField = $('regBarangayField');
+  const barangayInput = $('regBarangay');
+  if (barangayField) barangayField.classList.toggle('hidden', role === 'resident');
+  if (barangayInput) barangayInput.required = role !== 'resident';
   if (!note) return;
 
   note.textContent =
@@ -465,7 +498,8 @@ async function register(event) {
       fullName: name,
       username,
       password,
-      requestedRole
+      requestedRole,
+      barangay_id: $('regBarangay')?.value.trim() || ''
     });
 
     if (result.pendingApproval) {
@@ -479,7 +513,7 @@ async function register(event) {
       throw new Error('Account created. Please log in using your username and password.');
     }
     saveSupabaseSession(result.session);
-    current = { id: result.user.id, name, username, role: 'resident' };
+    current = { id: result.user.id, name, username, role: 'resident', barangay_id: result.profile?.barangay_id || null };
     isDemoSession = false;
     await loadSupabaseRequests();
     showApplication();
@@ -564,7 +598,7 @@ function go(nextPage) {
   render();
 }
 
-function render() {
+async function render() {
   if (!current) return;
 
   const views = {
@@ -572,10 +606,10 @@ function render() {
     new: newRequest,
     requests: requestList,
     myrequests: requestList,
-    history: requestList,
+    history: requestHistoryPage,
     reports,
   };
-  $('main').innerHTML = (views[page] || dashboard)();
+  $('main').innerHTML = await (views[page] || dashboard)();
 }
 
 // ---------- Request data ----------
@@ -596,7 +630,8 @@ function countStatus(list, status) {
 // ---------- Reusable components ----------
 
 function statusTag(status) {
-  return `<span class="status ${status.toLowerCase()}">${status}</span>`;
+  const label = displayStatus(status);
+  return `<span class="status ${label.toLowerCase().replace(/\\s+/g, '-')}">${esc(label)}</span>`;
 }
 
 function pageHead(title, description, action = '') {
@@ -768,11 +803,6 @@ function newRequest() {
           </div>
 
           <div class="field">
-  <label>Date received / submitted</label>
-  <input type="date" id="reqDate" value="${today()}" required>
-</div>
-
-          <div class="field">
             <label>Date received / submitted</label>
             <input type="date" id="reqDate" value="${today()}" required>
           </div>
@@ -910,8 +940,12 @@ function requestList() {
         <select id="statusFilter" onchange="filterTable()">
           <option value="">All statuses</option>
           <option>Pending</option>
+          <option>Under review</option>
           <option>Processing</option>
+          <option>Ready for pickup</option>
           <option>Completed</option>
+          <option>Rejected</option>
+          <option>Cancelled</option>
         </select>
         <select id="typeFilter" onchange="filterTable()">
           <option value="">All request types</option>
@@ -936,6 +970,37 @@ function filterTable() {
   $('requestTable').innerHTML = tableHTML(filtered);
 }
 
+async function requestHistoryPage() {
+  const title = 'Request History';
+  const description = 'Review the recorded submission and status changes for service requests.';
+  if (isDemoSession) {
+    return `${pageHead(title, description)}<div class="panel"><div class="empty"><b>Demo history is not connected to Supabase</b><p>Log in with an approved account to view database-backed request history.</p></div></div>`;
+  }
+  try {
+    const rows = await supabaseRequest(
+      'request_history?select=id,request_id,status,note,created_at&order=created_at.desc'
+    );
+    if (!rows?.length) {
+      return `${pageHead(title, description)}<div class="panel"><div class="empty"><b>No request history yet</b><p>History entries will appear when requests are submitted or their status changes.</p></div></div>`;
+    }
+    const html = rows.map(row => `
+      <tr>
+        <td>${new Date(row.created_at).toLocaleString()}</td>
+        <td><b>${esc(String(row.request_id).slice(0, 8).toUpperCase())}</b></td>
+        <td>${statusTag(row.status)}</td>
+        <td>${esc(row.note || 'Status recorded')}</td>
+      </tr>`).join('');
+    return `${pageHead(title, description)}
+      <div class="panel table-wrap"><table>
+        <thead><tr><th>Date and time</th><th>Request reference</th><th>Status</th><th>Activity</th></tr></thead>
+        <tbody>${html}</tbody>
+      </table></div>`;
+  } catch (error) {
+    console.error('Could not load request history:', error);
+    return `${pageHead(title, description)}<div class="panel"><div class="empty"><b>Unable to load request history</b><p>${esc(error.message || 'Please try again.')}</p></div></div>`;
+  }
+}
+
 // ---------- Request details modal ----------
 
 function showDetails(id) {
@@ -946,8 +1011,8 @@ function showDetails(id) {
   // Only staff / secretary can change the status
   const canUpdate = current.role === 'staff_secretary';
 
-  const statusOptions = ['Pending', 'Processing', 'Completed']
-    .map((status) => `<option ${r.status === status ? 'selected' : ''}>${status}</option>`)
+  const statusOptions = Object.keys(FRONTEND_STATUS_VALUES)
+    .map((status) => `<option value="${FRONTEND_STATUS_VALUES[status]}" ${(isDemoSession ? displayStatus(r.status) === status : r.dbStatus === FRONTEND_STATUS_VALUES[status]) ? 'selected' : ''}>${status}</option>`)
     .join('');
 
   const updateSection = canUpdate
@@ -989,7 +1054,8 @@ async function updateStatus() {
   const newStatus = $('newStatus').value;
 
   if (isDemoSession) {
-    request.status = newStatus;
+    request.status = displayStatus(newStatus);
+    request.dbStatus = newStatus;
     request.updated = today();
     save();
     closeModal();
