@@ -74,10 +74,9 @@ Deno.serve(async (req: Request) => {
         ? rawUsername.trim().toLowerCase()
         : "";
 
-    const barangayId =
-      typeof rawBarangayId === "string"
-        ? rawBarangayId.trim()
-        : "";
+    // SerbisyoGo is exclusively for Barangay Ampayon
+    const BARANGAY_ID = "Ampayon";
+    const barangayId = BARANGAY_ID;
 
     // =====================================
     // SUPABASE CONFIGURATION
