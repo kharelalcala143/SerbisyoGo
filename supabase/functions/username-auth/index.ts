@@ -74,7 +74,7 @@ const publishableKeys = JSON.parse(
 );
 
 const serviceKey = secretKeys.default;
-const anonKey = publishableKeys.default;
+const publishableKey = publishableKeys.default;
 
 const admin = createClient(url, serviceKey, {
   auth: { persistSession: false }
