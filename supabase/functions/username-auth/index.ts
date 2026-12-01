@@ -124,12 +124,13 @@ const admin = createClient(url, serviceKey, {
         });
 
       if (createError) {
-        return reply({
-          error: createError.message.includes("already")
-            ? "That username is already taken."
-            : "Unable to create account.",
-        }, 400);
-      }
+  console.error("CREATE USER ERROR:", createError);
+
+  return reply({
+    error: createError.message,
+    code: createError.code || null
+  }, 400);
+}
 
       // Elevated personnel accounts require approval.
       if (requestedRole !== "resident") {
