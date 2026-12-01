@@ -617,8 +617,8 @@ async function register(event) {
   const password = $('regPass').value;
   const requestedRole = $('regRole').value;
 
-  // Get Barangay ID / Name
-  const barangayId = $('regBarangay').value.trim();
+  // Automatically assign Barangay Ampayon
+  const barangayId = 'Ampayon';
 
   // Validate registration
   if (!name) {
