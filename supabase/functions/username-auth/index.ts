@@ -138,27 +138,45 @@ const admin = createClient(url, serviceKey, {
   }, 400);
 }
 
-      // Elevated personnel accounts require approval.
-      if (requestedRole !== "resident") {
-        const { error: pendingError } = await admin
-          .from("account_applications")
-          .insert({
-            user_id: created.user.id,
-            requested_role: requestedRole,
-            status: "Pending",
-          });
+      // =====================================
+// PERSONNEL ACCOUNT APPROVAL
+// =====================================
+if (requestedRole !== "resident") {
 
-        if (pendingError) {
-          await admin.auth.admin.deleteUser(created.user.id);
-          throw pendingError;
-        }
+  if (!barangayId) {
+    await admin.auth.admin.deleteUser(created.user.id);
 
-        return reply({
-          pendingApproval: true,
-          message:
-            "Registration submitted. Your account is awaiting barangay approval.",
-        }, 201);
-      }
+    return reply({
+      error: "Please provide your Barangay ID or name."
+    }, 400);
+  }
+
+  // Convert frontend roles to database roles.
+  const applicationRole =
+    requestedRole === "staff_secretary"
+      ? "staff"
+      : "official";
+
+  const { error: pendingError } = await admin
+    .from("account_applications")
+    .insert({
+      user_id: created.user.id,
+      requested_role: applicationRole,
+      barangay_id: barangayId,
+      status: "pending"
+    });
+
+  if (pendingError) {
+    await admin.auth.admin.deleteUser(created.user.id);
+    throw pendingError;
+  }
+
+  return reply({
+    pendingApproval: true,
+    message:
+      "Registration submitted. Your account is awaiting barangay approval."
+  }, 201);
+}
 
       // Sign in newly registered resident.
       const client = createClient(url, publishableKey, {
