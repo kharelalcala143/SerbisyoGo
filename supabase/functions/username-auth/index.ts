@@ -250,7 +250,10 @@ Deno.serve(async (req: Request) => {
         }, 404);
       }
 
-      // Verify applicant
+      
+      // =====================================
+      // VERIFY APPLICANT
+      // =====================================
 
       const { data: applicantProfile, error: applicantError } =
         await admin
@@ -265,7 +268,7 @@ Deno.serve(async (req: Request) => {
       if (
         !applicantProfile ||
         applicantProfile.role !== "resident" ||
-        applicantProfile.account_status !== "pending"
+        applicantProfile.account_status !== "active"
       ) {
         return reply({
           error:
@@ -273,8 +276,10 @@ Deno.serve(async (req: Request) => {
         }, 409);
       }
 
+
       // Determine approved role
 
+      
       const profileChanges =
         decision === "approved"
           ? {
@@ -284,9 +289,10 @@ Deno.serve(async (req: Request) => {
             }
           : {
               role: "resident",
-              account_status: "rejected",
+              account_status: "active",
               updated_at: new Date().toISOString(),
             };
+
 
       // Update applicant profile
 
@@ -318,14 +324,16 @@ Deno.serve(async (req: Request) => {
 
         // Roll back profile update if necessary
 
+        
         await admin
           .from("profiles")
           .update({
-            role: "resident",
-            account_status: "pending",
+            role: applicantProfile.role,
+            account_status: applicantProfile.account_status,
             updated_at: new Date().toISOString(),
           })
           .eq("id", application.user_id);
+
 
         throw applicationUpdateError;
       }
@@ -515,7 +523,7 @@ Deno.serve(async (req: Request) => {
           updated_at: new Date().toISOString(),
         })
         .eq("id", userId);
-      
+
       if (residentProfileError) throw residentProfileError;
 
       const client = createClient(url, publishableKey, {
