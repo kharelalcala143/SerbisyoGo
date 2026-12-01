@@ -191,16 +191,22 @@ function displayStatus(status) {
 }
 
 
+
 async function loadSupabaseRequests() {
   try {
-    // STEP 1: Get ALL service requests from Supabase
+    console.log("========== REQUEST LOADING START ==========");
+
+    // STEP 1: Get service requests
     const rows = await supabaseRequest(
       'service_requests?select=id,resident_id,service_name,subject,description,status,created_at,updated_at&order=created_at.desc'
     );
 
+    console.log("STEP 1 - Raw requests from Supabase:", rows);
+    console.log("STEP 1 - Number of requests:", rows?.length);
+
     const requests = rows || [];
 
-    // STEP 2: Collect all resident IDs
+    // STEP 2: Collect resident IDs
     const residentIds = [
       ...new Set(
         requests
@@ -209,7 +215,9 @@ async function loadSupabaseRequests() {
       )
     ];
 
-    // STEP 3: Get resident profiles separately
+    console.log("STEP 2 - Resident IDs:", residentIds);
+
+    // STEP 3: Retrieve profiles
     let profileMap = new Map();
 
     if (residentIds.length > 0) {
@@ -219,6 +227,8 @@ async function loadSupabaseRequests() {
         `profiles?select=id,full_name,username&id=in.(${idList})`
       );
 
+      console.log("STEP 3 - Retrieved profiles:", profiles);
+
       profileMap = new Map(
         (profiles || []).map(profile => [
           profile.id,
@@ -227,7 +237,7 @@ async function loadSupabaseRequests() {
       );
     }
 
-    // STEP 4: Connect each request to its resident
+    // STEP 4: Map requests and profiles
     data.requests = requests.map(row => {
       const profile = profileMap.get(row.resident_id);
 
@@ -257,25 +267,17 @@ async function loadSupabaseRequests() {
       };
     });
 
-    console.log(
-      'Successfully loaded requests:',
-      data.requests
-    );
+    console.log("STEP 4 - Final mapped requests:", data.requests);
+    console.log("TOTAL REQUESTS DISPLAY DATA:", data.requests.length);
 
-    console.log(
-      'Total requests:',
-      data.requests.length
-    );
+    console.log("========== REQUEST LOADING END ==========");
 
   } catch (error) {
-    console.error(
-      'Error loading Supabase requests:',
-      error
-    );
-
+    console.error("ERROR LOADING REQUESTS:", error);
     throw error;
   }
 }
+
 
 
 
