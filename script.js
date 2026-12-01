@@ -190,26 +190,93 @@ function displayStatus(status) {
   return DB_STATUS_LABELS[status] || status || 'Pending';
 }
 
-async function loadSupabaseRequests() {
-  const rows = await supabaseRequest(
-    'service_requests?select=id,resident_id,service_name,subject,description,status,created_at,updated_at,profiles!service_requests_resident_id_fkey(full_name,username)&order=created_at.desc'
-  );
 
-  data.requests = (rows || []).map(row => ({
-    id: row.id,
-    uuid: row.id,
-    residentId: row.resident_id,
-    resident: row.profiles?.full_name || current?.name || 'Resident',
-    username: row.profiles?.username || current?.username || '',
-    type: row.service_name,
-    date: (row.created_at || '').slice(0, 10),
-    description: row.description,
-    subject: row.subject,
-    status: row.status,
-    updated: (row.updated_at || '').slice(0, 10),
-    created: (row.created_at || '').slice(0, 10)
-  }));
+async function loadSupabaseRequests() {
+  try {
+    // STEP 1: Get ALL service requests from Supabase
+    const rows = await supabaseRequest(
+      'service_requests?select=id,resident_id,service_name,subject,description,status,created_at,updated_at&order=created_at.desc'
+    );
+
+    const requests = rows || [];
+
+    // STEP 2: Collect all resident IDs
+    const residentIds = [
+      ...new Set(
+        requests
+          .map(row => row.resident_id)
+          .filter(Boolean)
+      )
+    ];
+
+    // STEP 3: Get resident profiles separately
+    let profileMap = new Map();
+
+    if (residentIds.length > 0) {
+      const idList = residentIds.join(',');
+
+      const profiles = await supabaseRequest(
+        `profiles?select=id,full_name,username&id=in.(${idList})`
+      );
+
+      profileMap = new Map(
+        (profiles || []).map(profile => [
+          profile.id,
+          profile
+        ])
+      );
+    }
+
+    // STEP 4: Connect each request to its resident
+    data.requests = requests.map(row => {
+      const profile = profileMap.get(row.resident_id);
+
+      return {
+        id: row.id,
+        uuid: row.id,
+        residentId: row.resident_id,
+
+        resident: profile?.full_name || 'Resident',
+        username: profile?.username || '',
+
+        type: row.service_name || row.subject || 'Unspecified service',
+
+        date: (row.created_at || '').slice(0, 10),
+
+        description: row.description || '',
+        subject: row.subject || '',
+
+        dbStatus: row.status || 'submitted',
+        status: displayStatus(row.status),
+
+        updated: (
+          row.updated_at || row.created_at || ''
+        ).slice(0, 10),
+
+        created: (row.created_at || '').slice(0, 10)
+      };
+    });
+
+    console.log(
+      'Successfully loaded requests:',
+      data.requests
+    );
+
+    console.log(
+      'Total requests:',
+      data.requests.length
+    );
+
+  } catch (error) {
+    console.error(
+      'Error loading Supabase requests:',
+      error
+    );
+
+    throw error;
+  }
 }
+
 
 
 async function restoreSupabaseSession() {
