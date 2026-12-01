@@ -190,27 +190,27 @@ function displayStatus(status) {
   return DB_STATUS_LABELS[status] || status || 'Pending';
 }
 
-
-
 async function loadSupabaseRequests() {
   const rows = await supabaseRequest(
-    'service_requests?select=id,request_code,resident_id,request_type,request_date,description,status,created_at,updated_at,profiles!service_requests_resident_id_fkey(full_name,username)&order=created_at.desc'
+    'service_requests?select=id,resident_id,service_name,subject,description,status,created_at,updated_at,profiles!service_requests_resident_id_fkey(full_name,username)&order=created_at.desc'
   );
 
   data.requests = (rows || []).map(row => ({
-    id: row.request_code || row.id,
+    id: row.id,
     uuid: row.id,
     residentId: row.resident_id,
     resident: row.profiles?.full_name || current?.name || 'Resident',
     username: row.profiles?.username || current?.username || '',
-    type: row.request_type,
-    date: row.request_date,
+    type: row.service_name,
+    date: (row.created_at || '').slice(0, 10),
     description: row.description,
+    subject: row.subject,
     status: row.status,
     updated: (row.updated_at || '').slice(0, 10),
     created: (row.created_at || '').slice(0, 10)
   }));
 }
+
 
 async function restoreSupabaseSession() {
   try {
